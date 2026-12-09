@@ -215,7 +215,7 @@ export const ZEROBall = () => {
           b.vx = -b.vx * 0.82;
         }
       }
-      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius && b.x > goalLeft - ballRadius && b.x < goalRight + ballRadius) {
+      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius && (Math.abs(b.x - goalLeft) < 38 || Math.abs(b.x - goalRight) < 38)) {
         b.y = goalTop + ballRadius;
         if (b.vy < 0) b.vy = Math.abs(b.vy) * 0.82;
       }
