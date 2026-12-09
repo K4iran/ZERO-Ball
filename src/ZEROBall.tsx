@@ -265,7 +265,7 @@ export const ZEROBall = () => {
       // players lean/rotate into direction changes rather than snapping upright.
       for (const pl of [p, e]) {
         const speed = Math.hypot(pl.vx, pl.vy);
-        const targetAngle = speed > 0.35 ? Math.atan2(pl.vy, pl.vx) + Math.PI / 2 : (pl.bodyAngle || Math.PI / 2);
+        const targetAngle = speed > 0.35 ? Math.atan2(pl.vy, pl.vx) + Math.PI / 2 : (pl.bodyAngle ?? 0);
         const current = pl.bodyAngle || Math.PI / 2;
         const turn = angleDelta(current, targetAngle);
         pl.bodySpin = (pl.bodySpin || 0) + turn * 0.055 * dt;
