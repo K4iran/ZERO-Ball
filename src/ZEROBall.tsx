@@ -212,7 +212,7 @@ export const ZEROBall = () => {
       }
 
       // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
-      const goalLeft = 38, goalRight = 762, goalTop = 195, goalFloor = FLOOR_Y;
+      const goalLeft = 86, goalRight = 714, goalTop = 195, goalFloor = FLOOR_Y;
       // Only the crossbar and the ground stop shots. The goal-mouth itself is open.
       if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius &&
           ((b.x < goalLeft + 42 && b.x > goalLeft - 42) || (b.x > goalRight - 42 && b.x < goalRight + 42))) {
