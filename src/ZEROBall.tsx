@@ -139,7 +139,7 @@ export const ZEROBall = () => {
       a.cpuKickCooldown = Math.max(0, a.cpuKickCooldown - dt);
       const attackX = -1;
       const attackY = 0;
-      const behindX = b.x - attackX * 39;
+      const behindX = b.x - attackX * 20;
       const behindY = b.y - attackY * 39;
       const targetX = b.x < 95 ? b.x : behindX;
       const targetY = b.y < 75 ? b.y + 16 : b.y > 405 ? b.y - 16 : behindY;
