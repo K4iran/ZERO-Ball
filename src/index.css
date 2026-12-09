@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #050e1a; }
+* { box-sizing: border-box; }
+html, body, #root { min-height: 100%; margin: 0; }
+button { color: inherit; cursor: pointer; }
+.zero-match { height: 100dvh; }
+.zero-match canvas { max-height: calc(100dvh - 145px); object-fit: contain; }
