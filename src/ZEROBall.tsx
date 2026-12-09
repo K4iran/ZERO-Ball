@@ -13,12 +13,13 @@ const teams = [
 
 type V = {
   x: number; y: number; vx: number; vy: number; gait: number;
+  z?: number; vz?: number;
   bodyAngle?: number; bodySpin?: number; headAngle?: number; headSpin?: number;
 };
 type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number; cpuSwipeCooldown: number; cpuSwipeSide: number };
 
 const makePlayer = (x: number, y: number): V => ({
-  x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2,
+  x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2, z: 0, vz: 0,
   bodyAngle: 0, bodySpin: 0, headAngle: 0, headSpin: 0
 });
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -48,7 +49,7 @@ export const ZEROBall = () => {
     if (!a) return;
     a.p = makePlayer(175, 240);
     a.e = makePlayer(625, 240);
-    a.b = { x: 400, y: 240, vx: 0, vy: 0, gait: 0 };
+    a.b = { x: 400, y: 240, vx: 0, vy: 0, gait: 0, z: 0, vz: 0 };
     a.cpuKickCooldown = 0;
     a.cpuSwipeCooldown = 0;
     a.cpuSwipeSide = 1;
@@ -58,7 +59,7 @@ export const ZEROBall = () => {
     const order = teams.map((_, i) => i).filter(i => i !== team);
     const rival = isTournament ? (order[opponentRound] ?? (team + 1) % teams.length) : (team + 1) % teams.length;
     setOpponent(rival);
-    g.current = { p: makePlayer(175, 240), e: makePlayer(625, 240), b: { x: 400, y: 240, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
+    g.current = { p: makePlayer(175, 240), e: makePlayer(625, 240), b: { x: 400, y: 240, vx: 0, vy: 0, gait: 0, z: 0, vz: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
     Q([0, 0]);
     goalFx.current = { until: 0, label: "GOAL!" };
     clock.current = 60;
@@ -115,6 +116,8 @@ export const ZEROBall = () => {
         const maxSpeed = 7.4;
         if (speed > maxSpeed) { a.p.vx = a.p.vx / speed * maxSpeed; a.p.vy = a.p.vy / speed * maxSpeed; }
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
+        // An upward swipe also makes the player jump; gravity brings them back down.
+        if (dy < -22 && (a.p.z || 0) <= 0.5) a.p.vz = clamp(3.8 + Math.abs(dy) * 0.035, 4.5, 8.5);
       }
     }
     aim.current.active = false;
@@ -133,6 +136,14 @@ export const ZEROBall = () => {
       const dt = Math.min(2, (now - last) / 16.67 || 1);
       last = now;
       const { p, e, b } = a;
+
+      // Gravity acts on both players. An upward swipe launches a short jump;
+      // the players return to the pitch and cannot drift below ground level.
+      for (const pl of [p, e]) {
+        pl.z = Math.max(0, (pl.z || 0) + (pl.vz || 0) * dt);
+        pl.vz = (pl.vz || 0) - 0.48 * dt;
+        if ((pl.z || 0) <= 0) { pl.z = 0; pl.vz = 0; }
+      }
 
       // Human-controlled player: momentum, friction and a little rotational inertia.
       const playerSpeed = Math.hypot(p.vx, p.vy);
@@ -211,7 +222,7 @@ export const ZEROBall = () => {
         const dy = e.y - p.y;
         const distance = Math.hypot(dx, dy) || 1;
         const minDistance = 52;
-        if (distance < minDistance) {
+        if (distance < minDistance && (b.z || 0) < 68) {
           const nx = dx / distance;
           const ny = dy / distance;
           const overlap = minDistance - distance;
@@ -236,7 +247,7 @@ export const ZEROBall = () => {
         const dx = b.x - pl.x;
         const dy = b.y - pl.y;
         const d = Math.hypot(dx, dy);
-        if (d < 41) {
+        if (d < 41 && Math.abs((b.z || 0) - (pl.z || 0)) < 38) {
           const nx = dx / (d || 1);
           const ny = dy / (d || 1);
           b.x = pl.x + nx * 41;
@@ -245,6 +256,7 @@ export const ZEROBall = () => {
           const kick = Math.max(3.5, Math.min(21, 4.2 + Math.max(0, approach) * 1.8));
           b.vx = nx * kick + pl.vx * 0.22;
           b.vy = ny * kick + pl.vy * 0.22;
+          b.vz = Math.max(b.vz || 0, 2.0 + Math.max(0, approach) * 0.38 + (pl.z || 0) * 0.08);
           if (pl === e && a.cpuKickCooldown <= 0) {
             const aimX = -1;
             const aimY = clamp((240 - b.y) / 190, -0.42, 0.42);
@@ -252,6 +264,7 @@ export const ZEROBall = () => {
             const swipePower = [8.0, 10.0, 12.5, 15.0][diff];
             b.vx = aimX / aimLen * swipePower + e.vx * 0.3;
             b.vy = aimY / aimLen * swipePower + e.vy * 0.3;
+            b.vz = 3.2 + diff * 0.45;
             e.vx += aimX * 2.2;
             e.vy += aimY * 1.1;
             e.bodySpin = (e.bodySpin || 0) + clamp(aimY * 0.16, -0.12, 0.12);
@@ -260,6 +273,15 @@ export const ZEROBall = () => {
         }
       }
 
+      // Ball flight: vertical velocity is reduced by gravity, then the ball
+      // bounces and loses energy when it lands on the pitch.
+      b.z = (b.z || 0) + (b.vz || 0) * dt;
+      b.vz = (b.vz || 0) - 0.34 * dt;
+      if ((b.z || 0) < 0) {
+        b.z = 0;
+        if (Math.abs(b.vz || 0) > 1.1) b.vz = Math.abs(b.vz || 0) * 0.48;
+        else b.vz = 0;
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.vx *= Math.pow(0.986, dt);
@@ -285,7 +307,7 @@ export const ZEROBall = () => {
           if (impact < 0) { b.vx -= 1.75 * impact * nx; b.vy -= 1.75 * impact * ny; }
         }
       }
-      const mouth = b.y > 130 + orbRadius + postRadius && b.y < 350 - orbRadius - postRadius;
+      const mouth = b.y > 130 + orbRadius + postRadius && b.y < 350 - orbRadius - postRadius && (b.z || 0) < 68;
       if (b.x <= 27 && mouth) {
         goalFx.current = { until: now + 1650, label: teams[opponent][0] + " GOAL!" };
         a.s[1]++; Q([...a.s]); reset();
@@ -367,7 +389,10 @@ export const ZEROBall = () => {
         const armFlare = Math.cos(phase * 0.72) * 0.72;
         const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
         x.save();
-        x.translate(Math.round(pl.x), Math.round(pl.y));
+        // The sprite rises while its ground shadow stays attached to the pitch.
+        x.save(); x.globalAlpha = Math.max(0.12, 0.28 - (pl.z || 0) * 0.012);
+        x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, pl.y + 15, 17 + (pl.z || 0) * 0.12, 7, 0, 0, Math.PI * 2); x.fill(); x.restore();
+        x.translate(Math.round(pl.x), Math.round(pl.y - (pl.z || 0)));
         x.rotate(pl.bodyAngle || 0);
         x.scale(1.22, 1.22);
         x.imageSmoothingEnabled = false;
@@ -395,9 +420,11 @@ export const ZEROBall = () => {
       pixelPlayer(p, teams[team][2], teams[team][3]);
       pixelPlayer(e, teams[opponent][2], teams[opponent][3]);
 
-      // The Z.E.R.O. orb is a dense, animated particle sphere.
+      // The orb's shadow remains on the pitch while the particle sphere rises.
       const orbR = 22 * (1 + Math.sin(now * 0.009) * 0.035);
-      x.save(); x.translate(b.x, b.y); x.globalCompositeOperation = "lighter";
+      x.save(); x.globalAlpha = Math.max(0.12, 0.34 - (b.z || 0) * 0.0035);
+      x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, b.y + 8, orbR * (1 - Math.min(0.45, (b.z || 0) * 0.004)), 7, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      x.save(); x.translate(b.x, b.y - (b.z || 0)); x.scale(1 + Math.min(0.22, (b.z || 0) * 0.002), 1 + Math.min(0.22, (b.z || 0) * 0.002)); x.globalCompositeOperation = "lighter";
       const haze = x.createRadialGradient(0, 0, 2, 0, 0, orbR * 1.8);
       haze.addColorStop(0, "rgba(24,115,255,0.10)"); haze.addColorStop(1, "rgba(0,55,160,0)");
       x.fillStyle = haze; x.beginPath(); x.arc(0, 0, orbR * 1.8, 0, Math.PI * 2); x.fill();
@@ -519,7 +546,7 @@ export const ZEROBall = () => {
             <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">{teams[opponent][0]}</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
           </div>
           <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="w-full flex-1 min-h-0 rounded-xl border-2 border-sky-700/80 touch-none select-none cursor-crosshair" />
-          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE TO MOVE · DRAG FARTHER FOR MORE POWER</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
+          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE TO MOVE · SWIPE UP TO JUMP · THE ORB HAS GRAVITY</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
         </>}
         {screen === "end" && <div className="text-center py-10">
           <h1 className="text-4xl font-black">{result}</h1><p className="my-3 text-sky-100/60">Final score: {score[0]} — {score[1]}</p>
