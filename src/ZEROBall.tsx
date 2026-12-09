@@ -111,13 +111,12 @@ export const ZEROBall = () => {
       const d = Math.hypot(dx, dy);
       if (d > 8) {
         // Horizontal swipes control running speed; upward swipes trigger a jump.
-        const horizontalPower = clamp(Math.abs(dx) / 17, 0.55, 6.5);
-        if (Math.abs(dx) > Math.abs(dy) * 0.55) {
-          a.p.vx += Math.sign(dx) * horizontalPower;
-          // Even a horizontal swipe gives the player a small running hop.
-          if (pOnGround(a.p)) a.p.vy = -4.2;
-        }
-        if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 0.45 && pOnGround(a.p)) a.p.vy = -clamp(7.5 + Math.abs(dy) * 0.045, 8.5, 13.5);
+        const horizontalPower = clamp(Math.abs(dx) / 13, 0.8, 8.5);
+        const verticalPower = clamp(Math.abs(dy) / 13, 0.8, 8.5);
+        if (Math.abs(dx) > 10) a.p.vx += Math.sign(dx) * horizontalPower;
+        // Upward and diagonal swipes jump; a small horizontal hop keeps running lively.
+        if (dy < -14 && pOnGround(a.p)) a.p.vy = -clamp(8.5 + Math.abs(dy) * 0.055, 9.5, 16);
+        else if (Math.abs(dx) > 10 && pOnGround(a.p)) a.p.vy = -5.2;
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -148,25 +147,25 @@ export const ZEROBall = () => {
         if (pl.y >= PLAYER_FLOOR_Y) { pl.y = PLAYER_FLOOR_Y; pl.vy = 0; }
       }
 
-      const playerMaxSpeed = 10.8;
+      const playerMaxSpeed = 15.5;
       p.vx = clamp(p.vx, -playerMaxSpeed, playerMaxSpeed);
       p.x = clamp(p.x + p.vx * dt, 35, 765);
       p.gait += Math.abs(p.vx) * 0.11 * dt;
-      p.vx *= Math.pow(0.91, dt);
+      p.vx *= Math.pow(0.945, dt);
 
       // CPU runs along the floor to get under the ball and jumps for airborne balls.
       a.cpuKickCooldown = Math.max(0, a.cpuKickCooldown - dt);
       a.cpuSwipeCooldown = Math.max(0, a.cpuSwipeCooldown - dt);
       if (a.cpuSwipeCooldown <= 0) {
         const direction = Math.sign(b.x - e.x) || -1;
-        const desiredSpeed = clamp(4.0 + Math.abs(b.x - e.x) * 0.015 + diff * 0.45, 4.0, 9.2);
+        const desiredSpeed = clamp(5.5 + Math.abs(b.x - e.x) * 0.018 + diff * 0.5, 5.5, 12.5);
         e.vx += direction * clamp(desiredSpeed - Math.abs(e.vx), 1.0, 4.8);
         a.cpuSwipeSide *= -1;
         a.cpuSwipeCooldown = [24, 21, 18, 15][diff];
       }
-      e.vx = clamp(e.vx, -9.2, 9.2);
+      e.vx = clamp(e.vx, -12.5, 12.5);
       e.x = clamp(e.x + e.vx * dt, 35, 765);
-      e.vx *= Math.pow(0.92, dt);
+      e.vx *= Math.pow(0.94, dt);
       e.gait += Math.abs(e.vx) * 0.14 * dt;
       if (b.y < FLOOR_Y - 48 && Math.abs(b.x - e.x) < 115 && pOnGround(e) && Math.random() < 0.045 * (diff + 1)) e.vy = -[6.2, 7.0, 7.8, 8.5][diff];
 
@@ -181,12 +180,12 @@ export const ZEROBall = () => {
 
       // The ball moves freely in X/Y, with gravity pulling it down onto the floor.
       const ballRadius = 22;
-      b.vy += 0.34 * dt;
+      b.vy += 0.29 * dt;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       if (b.y >= BALL_FLOOR_Y) {
         b.y = BALL_FLOOR_Y;
-        if (Math.abs(b.vy) > 1.15) b.vy = -Math.abs(b.vy) * 0.48;
+        if (Math.abs(b.vy) > 0.9) b.vy = -Math.abs(b.vy) * 0.72;
         else b.vy = 0;
       }
       b.vx *= Math.pow(0.986, dt);
@@ -196,16 +195,16 @@ export const ZEROBall = () => {
         const dx = b.x - pl.x;
         const dy = b.y - (pl.y + 2);
         const distance = Math.hypot(dx, dy) || 1;
-        if (distance < 40 && Math.abs(pl.vy) < 2.5) {
+        if (distance < 43) {
           const direction = dx >= 0 ? 1 : -1;
           const approach = Math.max(0, pl.vx * direction);
           b.x = pl.x + direction * 40;
           b.y = Math.min(b.y, pl.y + 4);
-          b.vx = direction * clamp(5.2 + approach * 2.0, 5.2, 19) + pl.vx * 0.18;
-          b.vy = -clamp(5.8 + approach * 0.72 + Math.max(0, -pl.vy) * 0.28, 5.8, 13.5);
+          b.vx = direction * clamp(6.5 + approach * 2.2, 6.5, 22) + pl.vx * 0.22;
+          b.vy = -clamp(9.0 + approach * 0.9 + Math.max(0, -pl.vy) * 0.45, 9.0, 18);
           if (pl === e && a.cpuKickCooldown <= 0) {
             b.vx = -[8, 10, 12.5, 15][diff];
-            b.vy = -[5.8, 6.6, 7.4, 8.2][diff];
+            b.vy = -[8.0, 9.0, 10.0, 11.0][diff];
             e.vx += -2.2;
             a.cpuKickCooldown = [42, 34, 27, 22][diff];
           }
@@ -213,7 +212,7 @@ export const ZEROBall = () => {
       }
 
       // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
-      const goalLeft = 27, goalRight = 773, goalTop = 250, goalFloor = FLOOR_Y;
+      const goalLeft = 38, goalRight = 762, goalTop = 195, goalFloor = FLOOR_Y;
       // Only the crossbar and the ground stop shots. The goal-mouth itself is open.
       if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius &&
           ((b.x < goalLeft + 42 && b.x > goalLeft - 42) || (b.x > goalRight - 42 && b.x < goalRight + 42))) {
@@ -279,8 +278,26 @@ export const ZEROBall = () => {
         x.fillStyle = glow; x.fillRect(lx - 58, 0, 116, 72);
         x.fillStyle = "#e9f8ff"; x.fillRect(lx - 12, 5, 24, 4);
       }
-      // Ground and subtle turf strip.
-      x.fillStyle = "#174f35"; x.fillRect(0, FLOOR_Y + 2, 800, 480 - FLOOR_Y - 2);
+      // A proper side-on football pitch: cut-grass bands and recognisable markings.
+      const grass = x.createLinearGradient(0, 165, 0, 480);
+      grass.addColorStop(0, "#238447"); grass.addColorStop(1, "#0c542e");
+      x.fillStyle = grass; x.fillRect(0, 165, 800, 315);
+      for (let i = 0; i < 10; i++) {
+        x.fillStyle = i % 2 === 0 ? "#ffffff0b" : "#001d1010";
+        x.fillRect(i * 80, 165, 80, 255);
+      }
+      // Pitch markings are painted onto the field plane.
+      x.save();
+      x.strokeStyle = "#e8f7e2cc"; x.lineWidth = 2.5;
+      x.strokeRect(9, 177, 782, 242);
+      x.beginPath(); x.moveTo(400, 177); x.lineTo(400, 419); x.stroke();
+      x.beginPath(); x.ellipse(400, 298, 62, 62, 0, 0, Math.PI * 2); x.stroke();
+      x.fillStyle = "#eff9e8"; x.beginPath(); x.arc(400, 298, 3, 0, Math.PI * 2); x.fill();
+      x.strokeRect(9, 225, 92, 145); x.strokeRect(699, 225, 92, 145);
+      x.strokeRect(9, 258, 42, 80); x.strokeRect(749, 258, 42, 80);
+      x.beginPath(); x.arc(77, 298, 3, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.arc(723, 298, 3, 0, Math.PI * 2); x.fill();
+      x.restore();
       x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y, 800, 4);
       x.fillStyle = "#d8f4dd"; x.fillRect(0, FLOOR_Y + 4, 800, 2);
 
@@ -299,9 +316,9 @@ export const ZEROBall = () => {
         for (let xx = Math.min(gx, back) + 8; xx < Math.max(gx, back); xx += 8) {
           x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
-        x.strokeStyle = "#f4f6f4"; x.lineWidth = 12; x.lineCap = "square";
+        x.strokeStyle = "#f4f6f4"; x.lineWidth = 19; x.lineCap = "square";
         x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
-        x.strokeStyle = "#ffffff"; x.lineWidth = 4; x.lineCap = "butt";
+        x.strokeStyle = "#ffffff"; x.lineWidth = 6; x.lineCap = "butt";
         x.beginPath(); x.moveTo(gx + (left ? 2 : -2), goalTop + 2); x.lineTo(gx + (left ? 2 : -2), goalFloor - 2); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
       };
@@ -320,7 +337,7 @@ export const ZEROBall = () => {
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
         x.translate(Math.round(pl.x), Math.round(pl.y));
         x.rotate(pl.bodyAngle || 0);
-        x.scale(1.22, 1.22);
+        x.scale(1.58, 1.58);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
