@@ -111,9 +111,13 @@ export const ZEROBall = () => {
       const d = Math.hypot(dx, dy);
       if (d > 8) {
         // Horizontal swipes control running speed; upward swipes trigger a jump.
-        const horizontalPower = clamp(Math.abs(dx) / 22, 0.35, 4.8);
-        if (Math.abs(dx) > Math.abs(dy) * 0.55) a.p.vx += Math.sign(dx) * horizontalPower;
-        if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 0.45 && pOnGround(a.p)) a.p.vy = -clamp(5.5 + Math.abs(dy) * 0.035, 6.5, 10.5);
+        const horizontalPower = clamp(Math.abs(dx) / 17, 0.55, 6.5);
+        if (Math.abs(dx) > Math.abs(dy) * 0.55) {
+          a.p.vx += Math.sign(dx) * horizontalPower;
+          // Even a horizontal swipe gives the player a small running hop.
+          if (pOnGround(a.p)) a.p.vy = -4.2;
+        }
+        if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 0.45 && pOnGround(a.p)) a.p.vy = -clamp(7.5 + Math.abs(dy) * 0.045, 8.5, 13.5);
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -137,12 +141,14 @@ export const ZEROBall = () => {
       // Side-view platform physics: players move horizontally and gravity pulls
       // them back to the floor. Their vertical position is their actual screen Y.
       for (const pl of [p, e]) {
-        pl.vy += 0.48 * dt;
+        // A short hang-time near the jump apex gives the jump a floaty feel.
+        const nearApex = pl.y < PLAYER_FLOOR_Y - 8 && Math.abs(pl.vy) < 2.4;
+        pl.vy += (nearApex ? 0.12 : 0.48) * dt;
         pl.y += pl.vy * dt;
         if (pl.y >= PLAYER_FLOOR_Y) { pl.y = PLAYER_FLOOR_Y; pl.vy = 0; }
       }
 
-      const playerMaxSpeed = 7.4;
+      const playerMaxSpeed = 10.8;
       p.vx = clamp(p.vx, -playerMaxSpeed, playerMaxSpeed);
       p.x = clamp(p.x + p.vx * dt, 35, 765);
       p.gait += Math.abs(p.vx) * 0.11 * dt;
@@ -153,12 +159,12 @@ export const ZEROBall = () => {
       a.cpuSwipeCooldown = Math.max(0, a.cpuSwipeCooldown - dt);
       if (a.cpuSwipeCooldown <= 0) {
         const direction = Math.sign(b.x - e.x) || -1;
-        const desiredSpeed = clamp(3.0 + Math.abs(b.x - e.x) * 0.012 + diff * 0.35, 3.0, 7.4);
+        const desiredSpeed = clamp(4.0 + Math.abs(b.x - e.x) * 0.015 + diff * 0.45, 4.0, 9.2);
         e.vx += direction * clamp(desiredSpeed - Math.abs(e.vx), 1.0, 4.8);
         a.cpuSwipeSide *= -1;
         a.cpuSwipeCooldown = [24, 21, 18, 15][diff];
       }
-      e.vx = clamp(e.vx, -7.4, 7.4);
+      e.vx = clamp(e.vx, -9.2, 9.2);
       e.x = clamp(e.x + e.vx * dt, 35, 765);
       e.vx *= Math.pow(0.92, dt);
       e.gait += Math.abs(e.vx) * 0.14 * dt;
@@ -195,11 +201,11 @@ export const ZEROBall = () => {
           const approach = Math.max(0, pl.vx * direction);
           b.x = pl.x + direction * 40;
           b.y = Math.min(b.y, pl.y + 4);
-          b.vx = direction * clamp(4.2 + approach * 1.8, 4.2, 18) + pl.vx * 0.18;
-          b.vy = -clamp(2.4 + approach * 0.48, 2.4, 8.5);
+          b.vx = direction * clamp(5.2 + approach * 2.0, 5.2, 19) + pl.vx * 0.18;
+          b.vy = -clamp(5.8 + approach * 0.72 + Math.max(0, -pl.vy) * 0.28, 5.8, 13.5);
           if (pl === e && a.cpuKickCooldown <= 0) {
             b.vx = -[8, 10, 12.5, 15][diff];
-            b.vy = -[3.2, 3.8, 4.5, 5.2][diff];
+            b.vy = -[5.8, 6.6, 7.4, 8.2][diff];
             e.vx += -2.2;
             a.cpuKickCooldown = [42, 34, 27, 22][diff];
           }
@@ -208,14 +214,9 @@ export const ZEROBall = () => {
 
       // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
       const goalLeft = 27, goalRight = 773, goalTop = 250, goalFloor = FLOOR_Y;
-      for (const gx of [goalLeft, goalRight]) {
-        const dx = b.x - gx;
-        if (Math.abs(dx) < ballRadius + 8 && b.y > goalTop && b.y < goalFloor) {
-          b.x = gx + Math.sign(dx || (gx < 400 ? 1 : -1)) * (ballRadius + 8);
-          b.vx = -b.vx * 0.82;
-        }
-      }
-      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius && (Math.abs(b.x - goalLeft) < 38 || Math.abs(b.x - goalRight) < 38)) {
+      // Only the crossbar and the ground stop shots. The goal-mouth itself is open.
+      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius &&
+          ((b.x < goalLeft + 42 && b.x > goalLeft - 42) || (b.x > goalRight - 42 && b.x < goalRight + 42))) {
         b.y = goalTop + ballRadius;
         if (b.vy < 0) b.vy = Math.abs(b.vy) * 0.82;
       }
@@ -246,13 +247,38 @@ export const ZEROBall = () => {
         pl.headAngle = clamp((pl.headAngle || 0) + (pl.headSpin || 0) * dt, -0.58, 0.58);
       }
 
-      // Side-view arena: one clear ground line along the bottom of the screen.
+      // International stadium stands, with each side wearing its team's colours.
       x.clearRect(0, 0, 800, 480);
       const sky = x.createLinearGradient(0, 0, 0, 480);
-      sky.addColorStop(0, "#102b49"); sky.addColorStop(0.72, "#17653f"); sky.addColorStop(1, "#0b3c2b");
+      sky.addColorStop(0, "#071323"); sky.addColorStop(0.52, "#172d46"); sky.addColorStop(1, "#17613c");
       x.fillStyle = sky; x.fillRect(0, 0, 800, 480);
-      x.fillStyle = "#ffffff08";
-      for (let i = 0; i < 12; i++) x.fillRect(i * 70, 0, 1, FLOOR_Y);
+      x.fillStyle = "#0a1424"; x.fillRect(0, 0, 800, 174);
+      x.fillStyle = "#1c2c40"; x.fillRect(0, 24, 800, 132);
+      x.fillStyle = "#33445a"; x.fillRect(0, 22, 800, 8);
+      x.fillStyle = "#111e31"; x.fillRect(0, 154, 800, 14);
+      // Rows of tiny supporters; home fans fill the left stand, away fans the right.
+      const home = teams[team], away = teams[opponent];
+      for (let row = 0; row < 4; row++) {
+        const y = 42 + row * 27;
+        for (let col = 0; col < 40; col++) {
+          const xx = 10 + col * 20 + (row % 2) * 8;
+          const isHomeSide = xx < 400;
+          const kit = isHomeSide ? home : away;
+          const fanX = xx + Math.sin(col * 8.7 + row * 4.1) * 2;
+          const fanY = y + Math.cos(col * 5.2 + row) * 1.5;
+          x.fillStyle = "#d7b69b"; x.beginPath(); x.arc(fanX, fanY - 5, 4.2, 0, Math.PI * 2); x.fill();
+          x.fillStyle = kit[2]; x.fillRect(fanX - 5, fanY, 10, 11);
+          x.fillStyle = kit[3]; x.fillRect(fanX - 5, fanY + 4, 10, 3);
+          x.fillStyle = "#172033"; x.fillRect(fanX - 5, fanY + 10, 4, 5); x.fillRect(fanX + 1, fanY + 10, 4, 5);
+        }
+      }
+      // Roof lights and a subtle stadium glow.
+      for (const lx of [70, 230, 570, 730]) {
+        const glow = x.createRadialGradient(lx, 12, 2, lx, 12, 58);
+        glow.addColorStop(0, "#dff6ffbb"); glow.addColorStop(1, "#dff6ff00");
+        x.fillStyle = glow; x.fillRect(lx - 58, 0, 116, 72);
+        x.fillStyle = "#e9f8ff"; x.fillRect(lx - 12, 5, 24, 4);
+      }
       // Ground and subtle turf strip.
       x.fillStyle = "#174f35"; x.fillRect(0, FLOOR_Y + 2, 800, 480 - FLOOR_Y - 2);
       x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y, 800, 4);
@@ -262,8 +288,10 @@ export const ZEROBall = () => {
       // the crossbar closes the top of each opening, with netting behind it.
       const goal = (left: boolean) => {
         const gx = left ? goalLeft : goalRight;
-        const back = left ? 62 : 738;
+        const back = left ? 5 : 795;
         x.save();
+        x.fillStyle = "#dcebe01c";
+        x.fillRect(Math.min(gx, back), goalTop, Math.abs(back - gx), goalFloor - goalTop);
         x.strokeStyle = "#dcebe0aa"; x.lineWidth = 1.5;
         for (let yy = goalTop + 10; yy < goalFloor; yy += 12) {
           x.beginPath(); x.moveTo(gx, yy); x.lineTo(back, yy); x.stroke();
@@ -272,7 +300,7 @@ export const ZEROBall = () => {
           x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
         x.strokeStyle = "#f4f6f4"; x.lineWidth = 12; x.lineCap = "square";
-        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.moveTo(gx, goalTop); x.lineTo(left ? 5 : 795, goalTop); x.stroke();
+        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
         x.strokeStyle = "#ffffff"; x.lineWidth = 4; x.lineCap = "butt";
         x.beginPath(); x.moveTo(gx + (left ? 2 : -2), goalTop + 2); x.lineTo(gx + (left ? 2 : -2), goalFloor - 2); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
