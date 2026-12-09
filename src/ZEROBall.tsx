@@ -23,9 +23,10 @@ const makePlayer = (x: number, y: number): V => ({
 });
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-const FLOOR_Y = 392;
-const BALL_FLOOR_Y = 408;
-const pOnGround = (p: V) => p.y >= FLOOR_Y - 0.5;
+const FLOOR_Y = 420;
+const PLAYER_FLOOR_Y = 390;
+const BALL_FLOOR_Y = 398;
+const pOnGround = (p: V) => p.y >= PLAYER_FLOOR_Y - 0.5;
 
 export const ZEROBall = () => {
   const [team, T] = useState(0);
@@ -138,7 +139,7 @@ export const ZEROBall = () => {
       for (const pl of [p, e]) {
         pl.vy += 0.48 * dt;
         pl.y += pl.vy * dt;
-        if (pl.y >= FLOOR_Y) { pl.y = FLOOR_Y; pl.vy = 0; }
+        if (pl.y >= PLAYER_FLOOR_Y) { pl.y = PLAYER_FLOOR_Y; pl.vy = 0; }
       }
 
       const playerMaxSpeed = 7.4;
@@ -206,7 +207,7 @@ export const ZEROBall = () => {
       }
 
       // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
-      const goalLeft = 27, goalRight = 773, goalTop = 250, goalFloor = BALL_FLOOR_Y;
+      const goalLeft = 27, goalRight = 773, goalTop = 250, goalFloor = FLOOR_Y;
       for (const gx of [goalLeft, goalRight]) {
         const dx = b.x - gx;
         if (Math.abs(dx) < ballRadius + 8 && b.y > goalTop && b.y < goalFloor) {
@@ -253,9 +254,9 @@ export const ZEROBall = () => {
       x.fillStyle = "#ffffff08";
       for (let i = 0; i < 12; i++) x.fillRect(i * 70, 0, 1, FLOOR_Y);
       // Ground and subtle turf strip.
-      x.fillStyle = "#174f35"; x.fillRect(0, FLOOR_Y + 8, 800, 480 - FLOOR_Y - 8);
-      x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y + 5, 800, 4);
-      x.fillStyle = "#d8f4dd"; x.fillRect(0, FLOOR_Y + 9, 800, 2);
+      x.fillStyle = "#174f35"; x.fillRect(0, FLOOR_Y + 2, 800, 480 - FLOOR_Y - 2);
+      x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y, 800, 4);
+      x.fillStyle = "#d8f4dd"; x.fillRect(0, FLOOR_Y + 4, 800, 2);
 
       // Goals are anchored to the floor: uprights rise from the ground and
       // the crossbar closes the top of each opening, with netting behind it.
@@ -278,7 +279,7 @@ export const ZEROBall = () => {
       };
       goal(true); goal(false);
       x.strokeStyle = "#e5ffe0aa"; x.lineWidth = 2;
-      x.beginPath(); x.moveTo(0, FLOOR_Y + 5); x.lineTo(800, FLOOR_Y + 5); x.stroke();
+      x.beginPath(); x.moveTo(0, FLOOR_Y); x.lineTo(800, FLOOR_Y); x.stroke();
 
       const pixelPlayer = (pl: V, shirt: string, trim: string) => {
         const moving = Math.min(1, Math.hypot(pl.vx, pl.vy) / 5);
@@ -288,7 +289,7 @@ export const ZEROBall = () => {
         const armFlare = Math.cos(phase * 0.72) * 0.72;
         const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
         x.save();
-        x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 13, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+        x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
         x.translate(Math.round(pl.x), Math.round(pl.y));
         x.rotate(pl.bodyAngle || 0);
         x.scale(1.22, 1.22);
@@ -319,7 +320,7 @@ export const ZEROBall = () => {
 
       // The orb casts a shadow on the floor while its actual Y position follows gravity.
       const orbR = 22 * (1 + Math.sin(now * 0.009) * 0.035);
-      x.save(); x.globalAlpha = 0.26; x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, BALL_FLOOR_Y + 7, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      x.save(); x.globalAlpha = 0.26; x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
       x.save(); x.translate(b.x, b.y); x.globalCompositeOperation = "lighter";
       const haze = x.createRadialGradient(0, 0, 2, 0, 0, orbR * 1.8);
       haze.addColorStop(0, "rgba(24,115,255,0.10)"); haze.addColorStop(1, "rgba(0,55,160,0)");
