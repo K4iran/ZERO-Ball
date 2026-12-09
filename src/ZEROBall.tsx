@@ -106,9 +106,14 @@ export const ZEROBall = () => {
       const dy = pt.y - aim.current.y;
       const d = Math.hypot(dx, dy);
       if (d > 8) {
-        const power = 4.2 + aim.current.power * 19.8;
+        // Drag distance controls the launch: a short swipe gives a gentle
+        // nudge, while a long swipe builds speed up to the shared top-speed cap.
+        const power = 0.35 + aim.current.power * 9.2;
         a.p.vx += dx / d * power;
         a.p.vy += dy / d * power;
+        const speed = Math.hypot(a.p.vx, a.p.vy);
+        const maxSpeed = 7.4;
+        if (speed > maxSpeed) { a.p.vx = a.p.vx / speed * maxSpeed; a.p.vy = a.p.vy / speed * maxSpeed; }
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -130,6 +135,12 @@ export const ZEROBall = () => {
       const { p, e, b } = a;
 
       // Human-controlled player: momentum, friction and a little rotational inertia.
+      const playerSpeed = Math.hypot(p.vx, p.vy);
+      const playerMaxSpeed = 7.4;
+      if (playerSpeed > playerMaxSpeed) {
+        p.vx = p.vx / playerSpeed * playerMaxSpeed;
+        p.vy = p.vy / playerSpeed * playerMaxSpeed;
+      }
       p.x = clamp(p.x + p.vx * dt, 35, 765);
       p.y = clamp(p.y + p.vy * dt, 42, 438);
       p.gait += Math.hypot(p.vx, p.vy) * 0.11 * dt;
@@ -150,13 +161,17 @@ export const ZEROBall = () => {
         const swipeX = nx - ny * side * 0.58;
         const swipeY = ny + nx * side * 0.58;
         const swipeLength = Math.hypot(swipeX, swipeY) || 1;
-        const burst = [5.2, 6.0, 6.8, 7.6][diff];
+        // The CPU varies its pace with the distance to the orb and difficulty,
+        // but shares the same maximum speed as the human-controlled player.
+        const desiredSpeed = clamp(3.0 + length * 0.012 + diff * 0.35, 3.0, 7.4);
+        const currentSpeed = Math.hypot(e.vx, e.vy);
+        const burst = clamp(desiredSpeed - currentSpeed, 1.0, 4.8);
         e.vx += swipeX / swipeLength * burst;
         e.vy += swipeY / swipeLength * burst;
         a.cpuSwipeSide *= -1;
         a.cpuSwipeCooldown = [39, 34, 29, 25][diff];
       }
-      const cpuMaxSpeed = [6.5, 7.2, 7.9, 8.6][diff];
+      const cpuMaxSpeed = 7.4;
       const cpuVelocity = Math.hypot(e.vx, e.vy);
       if (cpuVelocity > cpuMaxSpeed) {
         e.vx = e.vx / cpuVelocity * cpuMaxSpeed;
@@ -167,6 +182,28 @@ export const ZEROBall = () => {
       e.vx *= Math.pow(0.90, dt);
       e.vy *= Math.pow(0.90, dt);
       e.gait += Math.hypot(e.vx, e.vy) * 0.14 * dt;
+
+      // Players collide with the four goal posts instead of passing through them.
+      const playerPostRadius = 17 + 9;
+      const goalPosts = [{ x: 27, y: 130 }, { x: 27, y: 350 }, { x: 773, y: 130 }, { x: 773, y: 350 }];
+      for (const pl of [p, e]) {
+        for (const post of goalPosts) {
+          const dx = pl.x - post.x;
+          const dy = pl.y - post.y;
+          const distance = Math.hypot(dx, dy) || 1;
+          if (distance < playerPostRadius) {
+            const nx = dx / distance;
+            const ny = dy / distance;
+            pl.x = post.x + nx * playerPostRadius;
+            pl.y = post.y + ny * playerPostRadius;
+            const impact = pl.vx * nx + pl.vy * ny;
+            if (impact < 0) {
+              pl.vx -= 1.65 * impact * nx;
+              pl.vy -= 1.65 * impact * ny;
+            }
+          }
+        }
+      }
 
       // Player-to-player contact separates bodies and transfers momentum.
       {
@@ -266,7 +303,7 @@ export const ZEROBall = () => {
       for (const pl of [p, e]) {
         const speed = Math.hypot(pl.vx, pl.vy);
         const targetAngle = speed > 0.35 ? Math.atan2(pl.vy, pl.vx) + Math.PI / 2 : (pl.bodyAngle ?? 0);
-        const current = pl.bodyAngle || Math.PI / 2;
+        const current = pl.bodyAngle ?? 0;
         const turn = angleDelta(current, targetAngle);
         pl.bodySpin = (pl.bodySpin || 0) + turn * 0.055 * dt;
         pl.bodySpin *= Math.pow(0.82, dt);
