@@ -13,17 +13,19 @@ const teams = [
 
 type V = {
   x: number; y: number; vx: number; vy: number; gait: number;
-  z?: number; vz?: number;
   bodyAngle?: number; bodySpin?: number; headAngle?: number; headSpin?: number;
 };
 type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number; cpuSwipeCooldown: number; cpuSwipeSide: number };
 
 const makePlayer = (x: number, y: number): V => ({
-  x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2, z: 0, vz: 0,
+  x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2,
   bodyAngle: 0, bodySpin: 0, headAngle: 0, headSpin: 0
 });
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const FLOOR_Y = 392;
+const BALL_FLOOR_Y = 408;
+const pOnGround = (p: V) => p.y >= FLOOR_Y - 0.5;
 
 export const ZEROBall = () => {
   const [team, T] = useState(0);
@@ -47,9 +49,9 @@ export const ZEROBall = () => {
   const reset = () => {
     const a = g.current;
     if (!a) return;
-    a.p = makePlayer(175, 240);
-    a.e = makePlayer(625, 240);
-    a.b = { x: 400, y: 240, vx: 0, vy: 0, gait: 0, z: 0, vz: 0 };
+    a.p = makePlayer(175, 390);
+    a.e = makePlayer(625, 390);
+    a.b = { x: 400, y: 405, vx: 0, vy: 0, gait: 0 };
     a.cpuKickCooldown = 0;
     a.cpuSwipeCooldown = 0;
     a.cpuSwipeSide = 1;
@@ -59,7 +61,7 @@ export const ZEROBall = () => {
     const order = teams.map((_, i) => i).filter(i => i !== team);
     const rival = isTournament ? (order[opponentRound] ?? (team + 1) % teams.length) : (team + 1) % teams.length;
     setOpponent(rival);
-    g.current = { p: makePlayer(175, 240), e: makePlayer(625, 240), b: { x: 400, y: 240, vx: 0, vy: 0, gait: 0, z: 0, vz: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
+    g.current = { p: makePlayer(175, 390), e: makePlayer(625, 390), b: { x: 400, y: 405, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
     Q([0, 0]);
     goalFx.current = { until: 0, label: "GOAL!" };
     clock.current = 60;
@@ -107,17 +109,11 @@ export const ZEROBall = () => {
       const dy = pt.y - aim.current.y;
       const d = Math.hypot(dx, dy);
       if (d > 8) {
-        // Drag distance controls the launch: a short swipe gives a gentle
-        // nudge, while a long swipe builds speed up to the shared top-speed cap.
-        const power = 0.35 + aim.current.power * 9.2;
-        a.p.vx += dx / d * power;
-        a.p.vy += dy / d * power;
-        const speed = Math.hypot(a.p.vx, a.p.vy);
-        const maxSpeed = 7.4;
-        if (speed > maxSpeed) { a.p.vx = a.p.vx / speed * maxSpeed; a.p.vy = a.p.vy / speed * maxSpeed; }
+        // Horizontal swipes control running speed; upward swipes trigger a jump.
+        const horizontalPower = clamp(Math.abs(dx) / 22, 0.35, 4.8);
+        if (Math.abs(dx) > Math.abs(dy) * 0.55) a.p.vx += Math.sign(dx) * horizontalPower;
+        if (dy < -22 && Math.abs(dy) > Math.abs(dx) * 0.45 && pOnGround(a.p)) a.p.vy = -clamp(5.5 + Math.abs(dy) * 0.035, 6.5, 10.5);
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
-        // An upward swipe also makes the player jump; gravity brings them back down.
-        if (dy < -22 && (a.p.z || 0) <= 0.5) a.p.vz = clamp(3.8 + Math.abs(dy) * 0.035, 4.5, 8.5);
       }
     }
     aim.current.active = false;
@@ -137,194 +133,107 @@ export const ZEROBall = () => {
       last = now;
       const { p, e, b } = a;
 
-      // Gravity acts on both players. An upward swipe launches a short jump;
-      // the players return to the pitch and cannot drift below ground level.
+      // Side-view platform physics: players move horizontally and gravity pulls
+      // them back to the floor. Their vertical position is their actual screen Y.
       for (const pl of [p, e]) {
-        pl.z = Math.max(0, (pl.z || 0) + (pl.vz || 0) * dt);
-        pl.vz = (pl.vz || 0) - 0.48 * dt;
-        if ((pl.z || 0) <= 0) { pl.z = 0; pl.vz = 0; }
+        pl.vy += 0.48 * dt;
+        pl.y += pl.vy * dt;
+        if (pl.y >= FLOOR_Y) { pl.y = FLOOR_Y; pl.vy = 0; }
       }
 
-      // Human-controlled player: momentum, friction and a little rotational inertia.
-      const playerSpeed = Math.hypot(p.vx, p.vy);
       const playerMaxSpeed = 7.4;
-      if (playerSpeed > playerMaxSpeed) {
-        p.vx = p.vx / playerSpeed * playerMaxSpeed;
-        p.vy = p.vy / playerSpeed * playerMaxSpeed;
-      }
+      p.vx = clamp(p.vx, -playerMaxSpeed, playerMaxSpeed);
       p.x = clamp(p.x + p.vx * dt, 35, 765);
-      p.y = clamp(p.y + p.vy * dt, 42, 438);
-      p.gait += Math.hypot(p.vx, p.vy) * 0.11 * dt;
-      p.vx *= Math.pow(0.985, dt);
-      p.vy *= Math.pow(0.985, dt);
+      p.gait += Math.abs(p.vx) * 0.11 * dt;
+      p.vx *= Math.pow(0.91, dt);
 
-      // CPU movement uses deliberate swipe bursts instead of continuously
-      // walking straight at the orb. Each burst changes its lateral direction.
+      // CPU runs along the floor to get under the ball and jumps for airborne balls.
       a.cpuKickCooldown = Math.max(0, a.cpuKickCooldown - dt);
       a.cpuSwipeCooldown = Math.max(0, a.cpuSwipeCooldown - dt);
       if (a.cpuSwipeCooldown <= 0) {
-        const toX = b.x - e.x;
-        const toY = b.y - e.y;
-        const length = Math.hypot(toX, toY) || 1;
-        const nx = toX / length;
-        const ny = toY / length;
-        const side = a.cpuSwipeSide;
-        const swipeX = nx - ny * side * 0.58;
-        const swipeY = ny + nx * side * 0.58;
-        const swipeLength = Math.hypot(swipeX, swipeY) || 1;
-        // The CPU varies its pace with the distance to the orb and difficulty,
-        // but shares the same maximum speed as the human-controlled player.
-        const desiredSpeed = clamp(3.0 + length * 0.012 + diff * 0.35, 3.0, 7.4);
-        const currentSpeed = Math.hypot(e.vx, e.vy);
-        const burst = clamp(desiredSpeed - currentSpeed, 1.0, 4.8);
-        e.vx += swipeX / swipeLength * burst;
-        e.vy += swipeY / swipeLength * burst;
+        const direction = Math.sign(b.x - e.x) || -1;
+        const desiredSpeed = clamp(3.0 + Math.abs(b.x - e.x) * 0.012 + diff * 0.35, 3.0, 7.4);
+        e.vx += direction * clamp(desiredSpeed - Math.abs(e.vx), 1.0, 4.8);
         a.cpuSwipeSide *= -1;
-        a.cpuSwipeCooldown = [39, 34, 29, 25][diff];
+        a.cpuSwipeCooldown = [24, 21, 18, 15][diff];
       }
-      const cpuMaxSpeed = 7.4;
-      const cpuVelocity = Math.hypot(e.vx, e.vy);
-      if (cpuVelocity > cpuMaxSpeed) {
-        e.vx = e.vx / cpuVelocity * cpuMaxSpeed;
-        e.vy = e.vy / cpuVelocity * cpuMaxSpeed;
-      }
+      e.vx = clamp(e.vx, -7.4, 7.4);
       e.x = clamp(e.x + e.vx * dt, 35, 765);
-      e.y = clamp(e.y + e.vy * dt, 42, 438);
-      e.vx *= Math.pow(0.90, dt);
-      e.vy *= Math.pow(0.90, dt);
-      e.gait += Math.hypot(e.vx, e.vy) * 0.14 * dt;
+      e.vx *= Math.pow(0.92, dt);
+      e.gait += Math.abs(e.vx) * 0.14 * dt;
+      if (b.y < FLOOR_Y - 48 && Math.abs(b.x - e.x) < 115 && pOnGround(e) && Math.random() < 0.045 * (diff + 1)) e.vy = -[6.2, 7.0, 7.8, 8.5][diff];
 
-      // Players collide with the four goal posts instead of passing through them.
-      const playerPostRadius = 17 + 9;
-      const goalPosts = [{ x: 27, y: 130 }, { x: 27, y: 350 }, { x: 773, y: 130 }, { x: 773, y: 350 }];
-      for (const pl of [p, e]) {
-        for (const post of goalPosts) {
-          const dx = pl.x - post.x;
-          const dy = pl.y - post.y;
-          const distance = Math.hypot(dx, dy) || 1;
-          if (distance < playerPostRadius) {
-            const nx = dx / distance;
-            const ny = dy / distance;
-            pl.x = post.x + nx * playerPostRadius;
-            pl.y = post.y + ny * playerPostRadius;
-            const impact = pl.vx * nx + pl.vy * ny;
-            if (impact < 0) {
-              pl.vx -= 1.65 * impact * nx;
-              pl.vy -= 1.65 * impact * ny;
-            }
-          }
-        }
+      // Players bump into one another on the same ground plane.
+      if (Math.abs(e.x - p.x) < 34 && Math.abs(e.y - p.y) < 42) {
+        const dir = Math.sign(e.x - p.x) || 1;
+        p.x = clamp(p.x - dir * 17, 35, 765);
+        e.x = clamp(e.x + dir * 17, 35, 765);
+        const relative = p.vx - e.vx;
+        if (relative * dir > 0) { p.vx -= dir * relative * 0.45; e.vx += dir * relative * 0.45; }
       }
 
-      // Player-to-player contact separates bodies and transfers momentum.
-      {
-        const dx = e.x - p.x;
-        const dy = e.y - p.y;
-        const distance = Math.hypot(dx, dy) || 1;
-        const minDistance = 52;
-        if (distance < minDistance && (b.z || 0) < 68) {
-          const nx = dx / distance;
-          const ny = dy / distance;
-          const overlap = minDistance - distance;
-          p.x -= nx * overlap * 0.52; p.y -= ny * overlap * 0.52;
-          e.x += nx * overlap * 0.48; e.y += ny * overlap * 0.48;
-          const relative = (p.vx - e.vx) * nx + (p.vy - e.vy) * ny;
-          if (relative > 0) {
-            const impulse = relative * 0.72;
-            p.vx -= impulse * nx; p.vy -= impulse * ny;
-            e.vx += impulse * nx; e.vy += impulse * ny;
-          }
-          p.vx -= nx * 0.45; p.vy -= ny * 0.45;
-          e.vx += nx * 0.45; e.vy += ny * 0.45;
-          p.bodySpin = (p.bodySpin || 0) + (Math.random() - 0.5) * 0.05;
-          e.bodySpin = (e.bodySpin || 0) + (Math.random() - 0.5) * 0.05;
-        }
+      // The ball moves freely in X/Y, with gravity pulling it down onto the floor.
+      const ballRadius = 22;
+      b.vy += 0.34 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.y >= BALL_FLOOR_Y) {
+        b.y = BALL_FLOOR_Y;
+        if (Math.abs(b.vy) > 1.15) b.vy = -Math.abs(b.vy) * 0.48;
+        else b.vy = 0;
       }
+      b.vx *= Math.pow(0.986, dt);
 
-      // Ball contact. The CPU's deliberate lunge kick is applied after contact
-      // resolution so it cannot be overwritten by the generic collision response.
+      // Side-on player contact: a moving player kicks the orb forward and upward.
       for (const pl of [p, e]) {
         const dx = b.x - pl.x;
-        const dy = b.y - pl.y;
-        const d = Math.hypot(dx, dy);
-        if (d < 41 && Math.abs((b.z || 0) - (pl.z || 0)) < 38) {
-          const nx = dx / (d || 1);
-          const ny = dy / (d || 1);
-          b.x = pl.x + nx * 41;
-          b.y = pl.y + ny * 41;
-          const approach = pl.vx * nx + pl.vy * ny;
-          const kick = Math.max(3.5, Math.min(21, 4.2 + Math.max(0, approach) * 1.8));
-          b.vx = nx * kick + pl.vx * 0.22;
-          b.vy = ny * kick + pl.vy * 0.22;
-          b.vz = Math.max(b.vz || 0, 2.0 + Math.max(0, approach) * 0.38 + (pl.z || 0) * 0.08);
+        const dy = b.y - (pl.y + 2);
+        const distance = Math.hypot(dx, dy) || 1;
+        if (distance < 40 && Math.abs(pl.vy) < 2.5) {
+          const direction = dx >= 0 ? 1 : -1;
+          const approach = Math.max(0, pl.vx * direction);
+          b.x = pl.x + direction * 40;
+          b.y = Math.min(b.y, pl.y + 4);
+          b.vx = direction * clamp(4.2 + approach * 1.8, 4.2, 18) + pl.vx * 0.18;
+          b.vy = -clamp(2.4 + approach * 0.48, 2.4, 8.5);
           if (pl === e && a.cpuKickCooldown <= 0) {
-            const aimX = -1;
-            const aimY = clamp((240 - b.y) / 190, -0.42, 0.42);
-            const aimLen = Math.hypot(aimX, aimY);
-            const swipePower = [8.0, 10.0, 12.5, 15.0][diff];
-            b.vx = aimX / aimLen * swipePower + e.vx * 0.3;
-            b.vy = aimY / aimLen * swipePower + e.vy * 0.3;
-            b.vz = 3.2 + diff * 0.45;
-            e.vx += aimX * 2.2;
-            e.vy += aimY * 1.1;
-            e.bodySpin = (e.bodySpin || 0) + clamp(aimY * 0.16, -0.12, 0.12);
+            b.vx = -[8, 10, 12.5, 15][diff];
+            b.vy = -[3.2, 3.8, 4.5, 5.2][diff];
+            e.vx += -2.2;
             a.cpuKickCooldown = [42, 34, 27, 22][diff];
           }
         }
       }
 
-      // Ball flight: vertical velocity is reduced by gravity, then the ball
-      // bounces and loses energy when it lands on the pitch.
-      b.z = (b.z || 0) + (b.vz || 0) * dt;
-      b.vz = (b.vz || 0) - 0.34 * dt;
-      if ((b.z || 0) < 0) {
-        b.z = 0;
-        if (Math.abs(b.vz || 0) > 1.1) b.vz = Math.abs(b.vz || 0) * 0.48;
-        else b.vz = 0;
-      }
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.vx *= Math.pow(0.986, dt);
-      b.vy *= Math.pow(0.986, dt);
-      const ballEdge = 24;
-      if (b.y < ballEdge) { b.y = ballEdge; b.vy = Math.abs(b.vy) * 0.88; }
-      if (b.y > 480 - ballEdge) { b.y = 480 - ballEdge; b.vy = -Math.abs(b.vy) * 0.88; }
-
-      // Four thick, square goal-frame corners.
-      const postRadius = 9;
-      const orbRadius = 22;
-      for (const post of [{ x: 27, y: 130 }, { x: 27, y: 350 }, { x: 773, y: 130 }, { x: 773, y: 350 }]) {
-        const dx = b.x - post.x;
-        const dy = b.y - post.y;
-        const distance = Math.hypot(dx, dy);
-        const minDistance = orbRadius + postRadius;
-        if (distance < minDistance) {
-          const nx = dx / (distance || 1);
-          const ny = dy / (distance || 1);
-          b.x = post.x + nx * minDistance;
-          b.y = post.y + ny * minDistance;
-          const impact = b.vx * nx + b.vy * ny;
-          if (impact < 0) { b.vx -= 1.75 * impact * nx; b.vy -= 1.75 * impact * ny; }
+      // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
+      const goalLeft = 27, goalRight = 773, goalTop = 250, goalFloor = BALL_FLOOR_Y;
+      for (const gx of [goalLeft, goalRight]) {
+        const dx = b.x - gx;
+        if (Math.abs(dx) < ballRadius + 8 && b.y > goalTop && b.y < goalFloor) {
+          b.x = gx + Math.sign(dx || (gx < 400 ? 1 : -1)) * (ballRadius + 8);
+          b.vx = -b.vx * 0.82;
         }
       }
-      const mouth = b.y > 130 + orbRadius + postRadius && b.y < 350 - orbRadius - postRadius && (b.z || 0) < 68;
-      if (b.x <= 27 && mouth) {
+      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius && b.x > goalLeft - ballRadius && b.x < goalRight + ballRadius) {
+        b.y = goalTop + ballRadius;
+        if (b.vy < 0) b.vy = Math.abs(b.vy) * 0.82;
+      }
+
+      const insideGoal = b.y > goalTop + 8 && b.y < goalFloor - 5;
+      if (b.x <= goalLeft && insideGoal) {
         goalFx.current = { until: now + 1650, label: teams[opponent][0] + " GOAL!" };
         a.s[1]++; Q([...a.s]); reset();
-      } else if (b.x >= 773 && mouth) {
+      } else if (b.x >= goalRight && insideGoal) {
         goalFx.current = { until: now + 1650, label: "GOAL!" };
         a.s[0]++; Q([...a.s]); reset();
       } else {
-        if (b.x < ballEdge) { b.x = ballEdge; b.vx = Math.max(2.2, Math.abs(b.vx) * 0.86); }
-        if (b.x > 800 - ballEdge) { b.x = 800 - ballEdge; b.vx = -Math.max(2.2, Math.abs(b.vx) * 0.86); }
-        if (Math.abs(b.vx) < 0.45 && (b.x <= ballEdge + 1 || b.x >= 799 - ballEdge)) b.vx = b.x < 400 ? 1.4 : -1.4;
+        if (b.x < ballRadius) { b.x = ballRadius; b.vx = Math.abs(b.vx) * 0.86; }
+        if (b.x > 800 - ballRadius) { b.x = 800 - ballRadius; b.vx = -Math.abs(b.vx) * 0.86; }
       }
 
-      // Natural body turning: velocity determines facing, with damped spin so
-      // players lean/rotate into direction changes rather than snapping upright.
+      // Keep players mostly upright, with a small lean based on running direction.
       for (const pl of [p, e]) {
-        const speed = Math.hypot(pl.vx, pl.vy);
-        const targetAngle = speed > 0.35 ? Math.atan2(pl.vy, pl.vx) + Math.PI / 2 : (pl.bodyAngle ?? 0);
+        const targetAngle = clamp(-pl.vx * 0.035, -0.22, 0.22);
         const current = pl.bodyAngle ?? 0;
         const turn = angleDelta(current, targetAngle);
         pl.bodySpin = (pl.bodySpin || 0) + turn * 0.055 * dt;
@@ -336,50 +245,40 @@ export const ZEROBall = () => {
         pl.headAngle = clamp((pl.headAngle || 0) + (pl.headSpin || 0) * dt, -0.58, 0.58);
       }
 
-      // Pitch.
+      // Side-view arena: one clear ground line along the bottom of the screen.
       x.clearRect(0, 0, 800, 480);
-      x.fillStyle = "#17653f"; x.fillRect(0, 0, 800, 480);
-      for (let i = 0; i < 10; i++) {
-        x.fillStyle = i % 2 ? "#ffffff08" : "#002b1510";
-        x.fillRect(i * 80, 0, 80, 480);
-      }
+      const sky = x.createLinearGradient(0, 0, 0, 480);
+      sky.addColorStop(0, "#102b49"); sky.addColorStop(0.72, "#17653f"); sky.addColorStop(1, "#0b3c2b");
+      x.fillStyle = sky; x.fillRect(0, 0, 800, 480);
+      x.fillStyle = "#ffffff08";
+      for (let i = 0; i < 12; i++) x.fillRect(i * 70, 0, 1, FLOOR_Y);
+      // Ground and subtle turf strip.
+      x.fillStyle = "#174f35"; x.fillRect(0, FLOOR_Y + 8, 800, 480 - FLOOR_Y - 8);
+      x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y + 5, 800, 4);
+      x.fillStyle = "#d8f4dd"; x.fillRect(0, FLOOR_Y + 9, 800, 2);
 
-      // Proper rectangular goals: vertical uprights, horizontal crossbars,
-      // and a square net. No perspective skew or leaning geometry.
+      // Goals are anchored to the floor: uprights rise from the ground and
+      // the crossbar closes the top of each opening, with netting behind it.
       const goal = (left: boolean) => {
-        const gx = left ? 27 : 773;
-        const outer = left ? 3 : 797;
-        const back = left ? 58 : 742;
-        const top = 130, bot = 350;
+        const gx = left ? goalLeft : goalRight;
+        const back = left ? 62 : 738;
         x.save();
         x.strokeStyle = "#dcebe0aa"; x.lineWidth = 1.5;
-        for (let yy = top + 12; yy < bot; yy += 12) {
+        for (let yy = goalTop + 10; yy < goalFloor; yy += 12) {
           x.beginPath(); x.moveTo(gx, yy); x.lineTo(back, yy); x.stroke();
         }
         for (let xx = Math.min(gx, back) + 8; xx < Math.max(gx, back); xx += 8) {
-          x.beginPath(); x.moveTo(xx, top); x.lineTo(xx, bot); x.stroke();
+          x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
-        x.strokeStyle = "#f4f6f4"; x.lineWidth = 17; x.lineCap = "square";
-        x.beginPath();
-        x.moveTo(gx, top); x.lineTo(gx, bot);
-        x.moveTo(gx, top); x.lineTo(outer, top);
-        x.moveTo(gx, bot); x.lineTo(outer, bot);
-        x.stroke();
-        x.strokeStyle = "#ffffff"; x.lineWidth = 5; x.lineCap = "butt";
-        x.beginPath();
-        x.moveTo(gx + (left ? 3 : -3), top + 2); x.lineTo(gx + (left ? 3 : -3), bot - 2);
-        x.moveTo(gx, top + 2); x.lineTo(outer, top + 2);
-        x.moveTo(gx, bot - 2); x.lineTo(outer, bot - 2);
-        x.stroke();
+        x.strokeStyle = "#f4f6f4"; x.lineWidth = 12; x.lineCap = "square";
+        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.moveTo(gx, goalTop); x.lineTo(left ? 5 : 795, goalTop); x.stroke();
+        x.strokeStyle = "#ffffff"; x.lineWidth = 4; x.lineCap = "butt";
+        x.beginPath(); x.moveTo(gx + (left ? 2 : -2), goalTop + 2); x.lineTo(gx + (left ? 2 : -2), goalFloor - 2); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
       };
       goal(true); goal(false);
-
-      x.strokeStyle = "#e5ffe0cc"; x.lineWidth = 3;
-      x.strokeRect(25, 22, 750, 436);
-      x.beginPath(); x.moveTo(400, 22); x.lineTo(400, 458); x.stroke();
-      x.beginPath(); x.arc(400, 240, 66, 0, Math.PI * 2); x.stroke();
-      x.strokeRect(25, 125, 120, 230); x.strokeRect(655, 125, 120, 230);
+      x.strokeStyle = "#e5ffe0aa"; x.lineWidth = 2;
+      x.beginPath(); x.moveTo(0, FLOOR_Y + 5); x.lineTo(800, FLOOR_Y + 5); x.stroke();
 
       const pixelPlayer = (pl: V, shirt: string, trim: string) => {
         const moving = Math.min(1, Math.hypot(pl.vx, pl.vy) / 5);
@@ -389,10 +288,8 @@ export const ZEROBall = () => {
         const armFlare = Math.cos(phase * 0.72) * 0.72;
         const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
         x.save();
-        // The sprite rises while its ground shadow stays attached to the pitch.
-        x.save(); x.globalAlpha = Math.max(0.12, 0.28 - (pl.z || 0) * 0.012);
-        x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, pl.y + 15, 17 + (pl.z || 0) * 0.12, 7, 0, 0, Math.PI * 2); x.fill(); x.restore();
-        x.translate(Math.round(pl.x), Math.round(pl.y - (pl.z || 0)));
+        x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 13, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+        x.translate(Math.round(pl.x), Math.round(pl.y));
         x.rotate(pl.bodyAngle || 0);
         x.scale(1.22, 1.22);
         x.imageSmoothingEnabled = false;
@@ -420,11 +317,10 @@ export const ZEROBall = () => {
       pixelPlayer(p, teams[team][2], teams[team][3]);
       pixelPlayer(e, teams[opponent][2], teams[opponent][3]);
 
-      // The orb's shadow remains on the pitch while the particle sphere rises.
+      // The orb casts a shadow on the floor while its actual Y position follows gravity.
       const orbR = 22 * (1 + Math.sin(now * 0.009) * 0.035);
-      x.save(); x.globalAlpha = Math.max(0.12, 0.34 - (b.z || 0) * 0.0035);
-      x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, b.y + 8, orbR * (1 - Math.min(0.45, (b.z || 0) * 0.004)), 7, 0, 0, Math.PI * 2); x.fill(); x.restore();
-      x.save(); x.translate(b.x, b.y - (b.z || 0)); x.scale(1 + Math.min(0.22, (b.z || 0) * 0.002), 1 + Math.min(0.22, (b.z || 0) * 0.002)); x.globalCompositeOperation = "lighter";
+      x.save(); x.globalAlpha = 0.26; x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, BALL_FLOOR_Y + 7, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      x.save(); x.translate(b.x, b.y); x.globalCompositeOperation = "lighter";
       const haze = x.createRadialGradient(0, 0, 2, 0, 0, orbR * 1.8);
       haze.addColorStop(0, "rgba(24,115,255,0.10)"); haze.addColorStop(1, "rgba(0,55,160,0)");
       x.fillStyle = haze; x.beginPath(); x.arc(0, 0, orbR * 1.8, 0, Math.PI * 2); x.fill();
@@ -474,12 +370,12 @@ export const ZEROBall = () => {
           x.globalAlpha = Math.max(0, 1 - progress); x.fillRect(px, py, 3 + i % 4, 3 + i % 4);
         }
         x.globalAlpha = 0.8 * (1 - progress); x.strokeStyle = "#8edfff"; x.lineWidth = 5;
-        x.beginPath(); x.arc(burstX, 240, 22 + progress * 155, 0, Math.PI * 2); x.stroke();
+        x.beginPath(); x.arc(burstX, 335, 22 + progress * 155, 0, Math.PI * 2); x.stroke();
         x.globalAlpha = 1; x.textAlign = "center"; x.textBaseline = "middle";
         x.font = "900 62px Inter, sans-serif"; x.shadowColor = "#32aaff"; x.shadowBlur = 24;
-        x.fillStyle = "#f4fbff"; x.fillText(goalFx.current.label, 400, 210 - progress * 12);
+        x.fillStyle = "#f4fbff"; x.fillText(goalFx.current.label, 400, 190 - progress * 12);
         x.font = "800 17px Inter, sans-serif"; x.shadowBlur = 10; x.fillStyle = "#8edfff";
-        x.fillText("Z.E.R.O. BALL", 400, 258); x.restore();
+        x.fillText("Z.E.R.O. BALL", 400, 238); x.restore();
       }
 
       if (aim.current.active) {
@@ -488,14 +384,14 @@ export const ZEROBall = () => {
         const nx = dx / d, ny = dy / d;
         const len = 38 + aim.current.power * 125;
         x.save(); x.strokeStyle = "#fff"; x.fillStyle = "#fff"; x.lineWidth = 4;
-        x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x + nx * len, p.y + ny * len); x.stroke();
+        x.beginPath(); x.moveTo(p.x, p.y - 24); x.lineTo(p.x + Math.sign(dx) * len, p.y - 24 + (dy < -20 ? -Math.min(38, Math.abs(dy) * 0.25) : 0)); x.stroke();
         x.beginPath();
-        x.moveTo(p.x + nx * len, p.y + ny * len);
-        x.lineTo(p.x + nx * len - nx * 12 - ny * 7, p.y + ny * len - ny * 12 + nx * 7);
-        x.lineTo(p.x + nx * len - nx * 12 + ny * 7, p.y + ny * len - ny * 12 - nx * 7);
+        x.moveTo(p.x + Math.sign(dx) * len, p.y - 24 + (dy < -20 ? -Math.min(38, Math.abs(dy) * 0.25) : 0));
+        x.lineTo(p.x + Math.sign(dx) * len - Math.sign(dx) * 12, p.y - 31);
+        x.lineTo(p.x + Math.sign(dx) * len - Math.sign(dx) * 12, p.y - 17);
         x.closePath(); x.fill();
-        x.fillStyle = "#071522"; x.fillRect(p.x - 20, p.y - 34, 40, 6);
-        x.fillStyle = "#65d5ff"; x.fillRect(p.x - 20, p.y - 34, 40 * aim.current.power, 6);
+        x.fillStyle = "#071522"; x.fillRect(p.x - 20, p.y - 48, 40, 6);
+        x.fillStyle = "#65d5ff"; x.fillRect(p.x - 20, p.y - 48, 40 * aim.current.power, 6);
         x.restore();
       }
       raf.current = requestAnimationFrame(tick);
@@ -546,7 +442,7 @@ export const ZEROBall = () => {
             <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">{teams[opponent][0]}</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
           </div>
           <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="w-full flex-1 min-h-0 rounded-xl border-2 border-sky-700/80 touch-none select-none cursor-crosshair" />
-          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE TO MOVE · SWIPE UP TO JUMP · THE ORB HAS GRAVITY</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
+          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE LEFT/RIGHT TO RUN · SWIPE UP TO JUMP</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
         </>}
         {screen === "end" && <div className="text-center py-10">
           <h1 className="text-4xl font-black">{result}</h1><p className="my-3 text-sky-100/60">Final score: {score[0]} — {score[1]}</p>
