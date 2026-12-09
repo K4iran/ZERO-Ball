@@ -15,11 +15,11 @@ type V = {
   x: number; y: number; vx: number; vy: number; gait: number;
   bodyAngle?: number; bodySpin?: number; headAngle?: number; headSpin?: number;
 };
-type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number };
+type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number; cpuSwipeCooldown: number; cpuSwipeSide: number };
 
 const makePlayer = (x: number, y: number): V => ({
   x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2,
-  bodyAngle: Math.PI / 2, bodySpin: 0, headAngle: 0, headSpin: 0
+  bodyAngle: 0, bodySpin: 0, headAngle: 0, headSpin: 0
 });
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -50,13 +50,15 @@ export const ZEROBall = () => {
     a.e = makePlayer(625, 240);
     a.b = { x: 400, y: 240, vx: 0, vy: 0, gait: 0 };
     a.cpuKickCooldown = 0;
+    a.cpuSwipeCooldown = 0;
+    a.cpuSwipeSide = 1;
   };
 
   const start = (isTournament = tournament, opponentRound = round) => {
     const order = teams.map((_, i) => i).filter(i => i !== team);
     const rival = isTournament ? (order[opponentRound] ?? (team + 1) % teams.length) : (team + 1) % teams.length;
     setOpponent(rival);
-    g.current = { p: makePlayer(175, 240), e: makePlayer(625, 240), b: { x: 400, y: 240, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0 };
+    g.current = { p: makePlayer(175, 240), e: makePlayer(625, 240), b: { x: 400, y: 240, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
     Q([0, 0]);
     goalFx.current = { until: 0, label: "GOAL!" };
     clock.current = 60;
@@ -104,7 +106,7 @@ export const ZEROBall = () => {
       const dy = pt.y - aim.current.y;
       const d = Math.hypot(dx, dy);
       if (d > 8) {
-        const power = 2.8 + aim.current.power * 13.2;
+        const power = 4.2 + aim.current.power * 19.8;
         a.p.vx += dx / d * power;
         a.p.vy += dy / d * power;
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
@@ -131,28 +133,39 @@ export const ZEROBall = () => {
       p.x = clamp(p.x + p.vx * dt, 35, 765);
       p.y = clamp(p.y + p.vy * dt, 42, 438);
       p.gait += Math.hypot(p.vx, p.vy) * 0.11 * dt;
-      p.vx *= Math.pow(0.972, dt);
-      p.vy *= Math.pow(0.972, dt);
+      p.vx *= Math.pow(0.985, dt);
+      p.vy *= Math.pow(0.985, dt);
 
-      // CPU movement works like a swipe: it lines up behind the orb, accelerates,
-      // then lunges through it toward the player's goal. No aim arrow is rendered.
+      // CPU movement uses deliberate swipe bursts instead of continuously
+      // walking straight at the orb. Each burst changes its lateral direction.
       a.cpuKickCooldown = Math.max(0, a.cpuKickCooldown - dt);
-      const attackX = -1;
-      const attackY = 0;
-      const behindX = b.x - attackX * 20;
-      const behindY = b.y - attackY * 39;
-      const targetX = b.x < 95 ? b.x : behindX;
-      const targetY = b.y < 75 ? b.y + 16 : b.y > 405 ? b.y - 16 : behindY;
-      const toX = targetX - e.x;
-      const toY = targetY - e.y;
-      const toLen = Math.hypot(toX, toY) || 1;
-      const cpuSpeed = [1.55, 2.05, 2.55, 3.05][diff];
-      const desiredVX = toX / toLen * cpuSpeed;
-      const desiredVY = toY / toLen * cpuSpeed;
-      e.vx += (desiredVX - e.vx) * Math.min(1, 0.12 * dt);
-      e.vy += (desiredVY - e.vy) * Math.min(1, 0.12 * dt);
+      a.cpuSwipeCooldown = Math.max(0, a.cpuSwipeCooldown - dt);
+      if (a.cpuSwipeCooldown <= 0) {
+        const toX = b.x - e.x;
+        const toY = b.y - e.y;
+        const length = Math.hypot(toX, toY) || 1;
+        const nx = toX / length;
+        const ny = toY / length;
+        const side = a.cpuSwipeSide;
+        const swipeX = nx - ny * side * 0.58;
+        const swipeY = ny + nx * side * 0.58;
+        const swipeLength = Math.hypot(swipeX, swipeY) || 1;
+        const burst = [5.2, 6.0, 6.8, 7.6][diff];
+        e.vx += swipeX / swipeLength * burst;
+        e.vy += swipeY / swipeLength * burst;
+        a.cpuSwipeSide *= -1;
+        a.cpuSwipeCooldown = [39, 34, 29, 25][diff];
+      }
+      const cpuMaxSpeed = [6.5, 7.2, 7.9, 8.6][diff];
+      const cpuVelocity = Math.hypot(e.vx, e.vy);
+      if (cpuVelocity > cpuMaxSpeed) {
+        e.vx = e.vx / cpuVelocity * cpuMaxSpeed;
+        e.vy = e.vy / cpuVelocity * cpuMaxSpeed;
+      }
       e.x = clamp(e.x + e.vx * dt, 35, 765);
       e.y = clamp(e.y + e.vy * dt, 42, 438);
+      e.vx *= Math.pow(0.90, dt);
+      e.vy *= Math.pow(0.90, dt);
       e.gait += Math.hypot(e.vx, e.vy) * 0.14 * dt;
 
       // Player-to-player contact separates bodies and transfers momentum.
@@ -160,7 +173,7 @@ export const ZEROBall = () => {
         const dx = e.x - p.x;
         const dy = e.y - p.y;
         const distance = Math.hypot(dx, dy) || 1;
-        const minDistance = 43;
+        const minDistance = 52;
         if (distance < minDistance) {
           const nx = dx / distance;
           const ny = dy / distance;
@@ -186,20 +199,20 @@ export const ZEROBall = () => {
         const dx = b.x - pl.x;
         const dy = b.y - pl.y;
         const d = Math.hypot(dx, dy);
-        if (d < 34) {
+        if (d < 41) {
           const nx = dx / (d || 1);
           const ny = dy / (d || 1);
-          b.x = pl.x + nx * 34;
-          b.y = pl.y + ny * 34;
+          b.x = pl.x + nx * 41;
+          b.y = pl.y + ny * 41;
           const approach = pl.vx * nx + pl.vy * ny;
-          const kick = Math.max(2.5, Math.min(16, 3.2 + Math.max(0, approach) * 1.45));
+          const kick = Math.max(3.5, Math.min(21, 4.2 + Math.max(0, approach) * 1.8));
           b.vx = nx * kick + pl.vx * 0.22;
           b.vy = ny * kick + pl.vy * 0.22;
           if (pl === e && a.cpuKickCooldown <= 0) {
             const aimX = -1;
             const aimY = clamp((240 - b.y) / 190, -0.42, 0.42);
             const aimLen = Math.hypot(aimX, aimY);
-            const swipePower = [6.2, 8.0, 10.2, 12.0][diff];
+            const swipePower = [8.0, 10.0, 12.5, 15.0][diff];
             b.vx = aimX / aimLen * swipePower + e.vx * 0.3;
             b.vy = aimY / aimLen * swipePower + e.vy * 0.3;
             e.vx += aimX * 2.2;
@@ -214,14 +227,14 @@ export const ZEROBall = () => {
       b.y += b.vy * dt;
       b.vx *= Math.pow(0.986, dt);
       b.vy *= Math.pow(0.986, dt);
-      const ballEdge = 19;
+      const ballEdge = 24;
       if (b.y < ballEdge) { b.y = ballEdge; b.vy = Math.abs(b.vy) * 0.88; }
       if (b.y > 480 - ballEdge) { b.y = 480 - ballEdge; b.vy = -Math.abs(b.vy) * 0.88; }
 
       // Four thick, square goal-frame corners.
       const postRadius = 9;
-      const orbRadius = 17;
-      for (const post of [{ x: 27, y: 155 }, { x: 27, y: 325 }, { x: 773, y: 155 }, { x: 773, y: 325 }]) {
+      const orbRadius = 22;
+      for (const post of [{ x: 27, y: 130 }, { x: 27, y: 350 }, { x: 773, y: 130 }, { x: 773, y: 350 }]) {
         const dx = b.x - post.x;
         const dy = b.y - post.y;
         const distance = Math.hypot(dx, dy);
@@ -235,9 +248,9 @@ export const ZEROBall = () => {
           if (impact < 0) { b.vx -= 1.75 * impact * nx; b.vy -= 1.75 * impact * ny; }
         }
       }
-      const mouth = b.y > 155 + orbRadius + postRadius && b.y < 325 - orbRadius - postRadius;
+      const mouth = b.y > 130 + orbRadius + postRadius && b.y < 350 - orbRadius - postRadius;
       if (b.x <= 27 && mouth) {
-        goalFx.current = { until: now + 1650, label: "CPU GOAL!" };
+        goalFx.current = { until: now + 1650, label: teams[opponent][0] + " GOAL!" };
         a.s[1]++; Q([...a.s]); reset();
       } else if (b.x >= 773 && mouth) {
         goalFx.current = { until: now + 1650, label: "GOAL!" };
@@ -277,8 +290,8 @@ export const ZEROBall = () => {
       const goal = (left: boolean) => {
         const gx = left ? 27 : 773;
         const outer = left ? 3 : 797;
-        const back = left ? 47 : 753;
-        const top = 155, bot = 325;
+        const back = left ? 58 : 742;
+        const top = 130, bot = 350;
         x.save();
         x.strokeStyle = "#dcebe0aa"; x.lineWidth = 1.5;
         for (let yy = top + 12; yy < bot; yy += 12) {
@@ -318,7 +331,8 @@ export const ZEROBall = () => {
         const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
         x.save();
         x.translate(Math.round(pl.x), Math.round(pl.y));
-        x.rotate(pl.bodyAngle || Math.PI / 2);
+        x.rotate(pl.bodyAngle || 0);
+        x.scale(1.22, 1.22);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
@@ -345,7 +359,7 @@ export const ZEROBall = () => {
       pixelPlayer(e, teams[opponent][2], teams[opponent][3]);
 
       // The Z.E.R.O. orb is a dense, animated particle sphere.
-      const orbR = 17 * (1 + Math.sin(now * 0.009) * 0.035);
+      const orbR = 22 * (1 + Math.sin(now * 0.009) * 0.035);
       x.save(); x.translate(b.x, b.y); x.globalCompositeOperation = "lighter";
       const haze = x.createRadialGradient(0, 0, 2, 0, 0, orbR * 1.8);
       haze.addColorStop(0, "rgba(24,115,255,0.10)"); haze.addColorStop(1, "rgba(0,55,160,0)");
@@ -465,7 +479,7 @@ export const ZEROBall = () => {
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 mb-4 rounded-2xl border border-sky-900/80 bg-[#061321] px-4 py-3">
             <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">YOU</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[0]}</div></div>
             <div className="text-center min-w-16"><div className="text-2xl sm:text-3xl font-black tabular-nums text-sky-300">{minute}'</div><div className="text-[9px] tracking-widest text-sky-100/40">MATCH TIME</div></div>
-            <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">CPU</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
+            <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">{teams[opponent][0]}</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
           </div>
           <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="w-full flex-1 min-h-0 rounded-xl border-2 border-sky-700/80 touch-none select-none cursor-crosshair" />
           <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE TO MOVE · DRAG FARTHER FOR MORE POWER</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
