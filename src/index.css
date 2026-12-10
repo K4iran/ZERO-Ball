@@ -6,5 +6,28 @@
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; margin: 0; }
 button { color: inherit; cursor: pointer; }
-.zero-match { height: 100dvh; }
-.zero-match canvas { width: 100%; height: 100%; max-height: none; object-fit: fill; flex: 1 1 0%; min-height: 0; }
+.zero-match { height: 100dvh; width: 100vw; }
+.zero-match-stage { position: relative; }
+.zero-match canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  flex: 1 1 0%;
+  min-height: 0;
+  background: #050e1a;
+}
+/* Keep the pitch proportions and rotate the match when the phone is upright. */
+@media (orientation: portrait) {
+  .zero-match-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 100dvh !important;
+    height: 100vw !important;
+    min-height: 0;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center;
+  }
+}
