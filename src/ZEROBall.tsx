@@ -381,11 +381,14 @@ export const ZEROBall = () => {
         for (let xx = Math.min(gx, back) + 8; xx < Math.max(gx, back); xx += 8) {
           x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
-        // Thick frame with visible front post, rear upright and crossbar.
+        // Solid rear upright and crossbar. The open goal mouth stays clear;
+        // reinforced corner caps are the front posts that can deflect the orb.
         x.strokeStyle = "#f4f6f4"; x.lineWidth = 19; x.lineCap = "square";
         x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
-        x.strokeStyle = "#ffffff"; x.lineWidth = 19; x.lineCap = "square";
-        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.stroke();
+        x.fillStyle = "#ffffff";
+        for (const py of [goalTop, goalFloor]) {
+          x.beginPath(); x.arc(gx, py, 9.5, 0, Math.PI * 2); x.fill();
+        }
         x.strokeStyle = "#ffffff"; x.lineWidth = 6; x.lineCap = "butt";
         x.beginPath(); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
