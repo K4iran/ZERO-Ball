@@ -132,8 +132,11 @@ export const ZEROBall = () => {
       if (!a || !c) return;
       const x = c.getContext("2d");
       if (!x) return;
-      const dt = Math.min(2, (now - last) / 16.67 || 1);
+      // Keep the render loop running smoothly, but slow the simulation while
+      // the player is holding a swipe to line up direction and power.
+      const frameDt = Math.min(1.5, (now - last) / 16.67 || 1);
       last = now;
+      const dt = frameDt * (aim.current.active ? 0.48 : 1);
       const { p, e, b } = a;
 
       // Side-view platform physics: players move horizontally and gravity pulls
@@ -234,7 +237,7 @@ export const ZEROBall = () => {
 
       // Goal frame: keep the rear uprights solid, but leave the front
       // goal-line posts out of the ball path so clean shots can enter the net.
-      const goalLeft = 86, goalRight = 714, goalTop = 195, goalFloor = FLOOR_Y;
+      const goalLeft = 86, goalRight = 714, goalTop = 232, goalFloor = FLOOR_Y;
       const postRadius = 10;
       for (const postX of [5, 795]) {
         if (b.y + ballRadius > goalTop && b.y - ballRadius < goalFloor &&
@@ -375,28 +378,28 @@ export const ZEROBall = () => {
         const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
         x.save();
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
-        x.translate(Math.round(pl.x), Math.round(pl.y));
+        x.translate(pl.x, pl.y);
         x.rotate(pl.bodyAngle || 0);
-        x.scale(1.58, 1.58);
+        x.scale(1.82, 1.9);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
-        x.save(); x.translate(-8, -5); x.rotate(armSwing - 0.12 + armFlare); x.fillRect(-3, 0, 6, 16); x.fillRect(-3, 13, 6, 5); x.restore();
+        x.save(); x.translate(-8, -5); x.rotate(armSwing - 0.12 + armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.restore();
         x.save(); x.translate(8, -5); x.rotate(-armSwing + 0.12 - armFlare); x.fillRect(-3, 0, 6, 16); x.fillRect(-3, 13, 6, 5); x.restore();
         // Legs.
         x.fillStyle = "#202b38";
-        x.save(); x.translate(-5, 8); x.rotate(legSwing + legKick); x.fillRect(-4, 0, 8, 15); x.fillStyle = "#f2f4f7"; x.fillRect(-5, 12, 11, 5); x.restore();
+        x.save(); x.translate(-5, 8); x.rotate(legSwing + legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#f2f4f7"; x.fillRect(-6, 14, 13, 6); x.restore();
         x.fillStyle = "#202b38";
         x.save(); x.translate(5, 8); x.rotate(-legSwing - legKick); x.fillRect(-4, 0, 8, 15); x.fillStyle = "#f2f4f7"; x.fillRect(-5, 12, 11, 5); x.restore();
         // Torso.
-        x.fillStyle = shirt; x.fillRect(-12, -12, 24, 21);
-        x.fillStyle = trim; x.fillRect(-12, -4, 24, 4);
+        x.fillStyle = shirt; x.fillRect(-14, -14, 28, 25);
+        x.fillStyle = trim; x.fillRect(-14, -5, 28, 5);
         // Head is a separate pivoted piece with its own damped ragdoll motion.
         x.save();
         x.translate(0, -19);
         x.rotate(pl.headAngle || 0);
-        x.fillStyle = "#e9b995"; x.fillRect(-7, -7, 14, 13);
-        x.fillStyle = "#30251f"; x.fillRect(-7, -9, 14, 5);
+        x.fillStyle = "#e9b995"; x.fillRect(-8, -8, 16, 14);
+        x.fillStyle = "#30251f"; x.fillRect(-8, -10, 16, 5);
         x.restore();
         x.restore();
       };
