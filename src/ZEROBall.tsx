@@ -113,9 +113,9 @@ export const ZEROBall = () => {
         // The swipe vector directly controls both axes. A full upward swipe
         // launches the player high; diagonal swipes combine lift and forward speed.
         const horizontalPower = clamp(Math.abs(dx) / 10, 0.8, 13);
-        const verticalPower = clamp(Math.abs(dy) / 9, 0.8, 25);
+        const verticalPower = clamp(Math.abs(dy) / 7, 0.8, 34);
         if (Math.abs(dx) > 6) a.p.vx = clamp(a.p.vx + Math.sign(dx) * horizontalPower, -26, 26);
-        if (Math.abs(dy) > 6) a.p.vy = clamp(a.p.vy + Math.sign(dy) * verticalPower, -28, 18);
+        if (Math.abs(dy) > 6) a.p.vy = clamp(a.p.vy + Math.sign(dy) * verticalPower, -36, 18);
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -132,11 +132,12 @@ export const ZEROBall = () => {
       if (!a || !c) return;
       const x = c.getContext("2d");
       if (!x) return;
-      // Keep the render loop running smoothly, but slow the simulation while
-      // the player is holding a swipe to line up direction and power.
-      const frameDt = Math.min(1.5, (now - last) / 16.67 || 1);
+      // Keep gameplay at full speed while aiming; no slow-motion effect.
+      const dt = Math.min(1.5, (now - last) / 16.67 || 1);
       last = now;
-      const dt = frameDt * (aim.current.active ? 0.48 : 1);
+      const goalTopBase = 210;
+      const goalsMoving = clock.current <= 10;
+      const goalTop = goalsMoving ? goalTopBase + Math.sin(now * 0.006) * 38 : goalTopBase;
       const { p, e, b } = a;
 
       // Side-view platform physics: players move horizontally and gravity pulls
@@ -147,6 +148,8 @@ export const ZEROBall = () => {
         pl.vy += (nearApex ? 0.12 : 0.48) * dt;
         pl.y += pl.vy * dt;
         if (pl.y >= PLAYER_FLOOR_Y) { pl.y = PLAYER_FLOOR_Y; pl.vy = 0; }
+        // Keep airborne players inside the arena; ceiling impacts add to the chaos.
+        if (pl.y < 34) { pl.y = 34; pl.vy = Math.abs(pl.vy) * 0.58; }
       }
 
       const playerMaxSpeed = 26;
@@ -169,7 +172,7 @@ export const ZEROBall = () => {
       e.x = clamp(e.x + e.vx * dt, 35, 765);
       e.vx *= Math.pow(0.94, dt);
       e.gait += Math.abs(e.vx) * 0.14 * dt;
-      if (b.y < FLOOR_Y - 48 && Math.abs(b.x - e.x) < 115 && pOnGround(e) && Math.random() < 0.045 * (diff + 1)) e.vy = -[6.2, 7.0, 7.8, 8.5][diff];
+      if (b.y < FLOOR_Y - 25 && Math.abs(b.x - e.x) < 145 && pOnGround(e) && Math.random() < 0.075 * (diff + 1)) e.vy = -[9.0, 10.0, 11.0, 12.0][diff];
 
       // Player-to-player impacts have a stronger knockback so they visibly
       // spring apart instead of sliding through or sticking together.
@@ -237,14 +240,34 @@ export const ZEROBall = () => {
 
       // Goal frame: keep the rear uprights solid, but leave the front
       // goal-line posts out of the ball path so clean shots can enter the net.
-      const goalLeft = 86, goalRight = 714, goalTop = 232, goalFloor = FLOOR_Y;
-      const postRadius = 10;
+      const goalLeft = 86, goalRight = 714, goalFloor = FLOOR_Y;
+      const postRadius = 11;
+      // Uprights at the back of each goal are solid and kick the orb back
+      // into play instead of letting it pass through the frame.
       for (const postX of [5, 795]) {
         if (b.y + ballRadius > goalTop && b.y - ballRadius < goalFloor &&
             Math.abs(b.x - postX) < ballRadius + postRadius) {
           const side = b.x < postX ? -1 : 1;
           b.x = postX + side * (ballRadius + postRadius);
-          b.vx = side * Math.max(4.5, Math.abs(b.vx) * 0.62);
+          b.vx = side * Math.max(5.5, Math.abs(b.vx) * 0.78);
+        }
+      }
+      // The front corners of the goal mouth are real posts too. Use circular
+      // collision only at the top and ground corners so the open mouth remains playable.
+      for (const post of [{x:goalLeft,y:goalTop},{x:goalRight,y:goalTop},
+                          {x:goalLeft,y:goalFloor},{x:goalRight,y:goalFloor}]) {
+        const dx = b.x - post.x, dy = b.y - post.y;
+        const distance = Math.hypot(dx, dy);
+        const minDistance = ballRadius + postRadius;
+        if (distance < minDistance && distance > 0.001) {
+          const nx = dx / distance, ny = dy / distance;
+          b.x = post.x + nx * minDistance;
+          b.y = post.y + ny * minDistance;
+          const impact = b.vx * nx + b.vy * ny;
+          if (impact < 0) {
+            b.vx -= 1.72 * impact * nx;
+            b.vy -= 1.72 * impact * ny;
+          }
         }
       }
       // Crossbars only span the actual goal frames, not the whole pitch.
@@ -255,7 +278,7 @@ export const ZEROBall = () => {
           b.y + ballRadius > goalTop - postRadius) {
         if (b.y > goalTop) b.y = goalTop + postRadius + ballRadius;
         else b.y = goalTop - postRadius - ballRadius;
-        b.vy = b.y < goalTop ? -Math.max(3, Math.abs(b.vy) * 0.58) : Math.max(3, Math.abs(b.vy) * 0.58);
+        b.vy = b.y < goalTop ? -Math.max(4, Math.abs(b.vy) * 0.72) : Math.max(4, Math.abs(b.vy) * 0.72);
       }
 
       const insideGoal = b.y > goalTop + 8 && b.y < goalFloor - 5;
@@ -342,8 +365,9 @@ export const ZEROBall = () => {
       x.fillStyle = "#7fdb91"; x.fillRect(0, FLOOR_Y, 800, 4);
       x.fillStyle = "#d8f4dd"; x.fillRect(0, FLOOR_Y + 4, 800, 2);
 
-      // Goals are anchored to the floor: uprights rise from the ground and
-      // the crossbar closes the top of each opening, with netting behind it.
+      // During the final 15 in-game minutes, both goals continuously rise and fall.
+      // The same animated goalTop is used for collision and scoring above.
+      // Goals stay anchored to the floor while their crossbars move.
       const goal = (left: boolean) => {
         const gx = left ? goalLeft : goalRight;
         const back = left ? 5 : 795;
@@ -357,10 +381,11 @@ export const ZEROBall = () => {
         for (let xx = Math.min(gx, back) + 8; xx < Math.max(gx, back); xx += 8) {
           x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
-        // Rear upright and crossbar remain visible; omit the front upright
-        // so the goal mouth is visually open and shots are not obscured.
+        // Thick frame with visible front post, rear upright and crossbar.
         x.strokeStyle = "#f4f6f4"; x.lineWidth = 19; x.lineCap = "square";
         x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
+        x.strokeStyle = "#ffffff"; x.lineWidth = 19; x.lineCap = "square";
+        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.stroke();
         x.strokeStyle = "#ffffff"; x.lineWidth = 6; x.lineCap = "butt";
         x.beginPath(); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
