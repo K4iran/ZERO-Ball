@@ -449,18 +449,22 @@ export const ZEROBall = () => {
         x.save();
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
         x.translate(pl.x, pl.y);
-        x.rotate(pl.bodyAngle || 0);
+        // Movement gives the whole ragdoll a visible lean; airborne motion adds a
+        // little extra tumble without locking the character into an upright pose.
+        const movingLean = clamp(-pl.vx * 0.022, -0.58, 0.58);
+        const airborneTilt = pl.y < PLAYER_FLOOR_Y - 2 ? clamp(-pl.vy * 0.018, -0.34, 0.34) : 0;
+        x.rotate((pl.bodyAngle || 0) + movingLean + airborneTilt);
         x.scale(1.62, 1.68);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
-        x.save(); x.translate(-9, -5); x.rotate((pl.armLAngle || 0)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
-        x.save(); x.translate(9, -5); x.rotate((pl.armRAngle || 0)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
+        x.save(); x.translate(-9, -5); x.rotate((pl.armLAngle || 0) + (pOnGround(pl) ? Math.sin(pl.gait) * 0.78 : Math.sin(pl.gait) * 0.22)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
+        x.save(); x.translate(9, -5); x.rotate((pl.armRAngle || 0) - (pOnGround(pl) ? Math.sin(pl.gait) * 0.78 : Math.sin(pl.gait) * 0.22)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
         // Legs.
         x.fillStyle = "#202b38";
-        x.save(); x.translate(-6, 8); x.rotate((pl.legLAngle || 0)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(-5, 20, 4, 2); x.restore();
+        x.save(); x.translate(-6, 8); x.rotate((pl.legLAngle || 0) - (pOnGround(pl) ? Math.sin(pl.gait) * 0.88 : Math.sin(pl.gait) * 0.26)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(-5, 20, 4, 2); x.restore();
         x.fillStyle = "#202b38";
-        x.save(); x.translate(6, 8); x.rotate((pl.legRAngle || 0)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(1, 20, 4, 2); x.restore();
+        x.save(); x.translate(6, 8); x.rotate((pl.legRAngle || 0) + (pOnGround(pl) ? Math.sin(pl.gait) * 0.88 : Math.sin(pl.gait) * 0.26)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(1, 20, 4, 2); x.restore();
         // Torso.
         x.fillStyle = "#172536"; x.fillRect(-13, 8, 26, 7);
         x.fillStyle = shirt; x.fillRect(-15, -15, 30, 26);
