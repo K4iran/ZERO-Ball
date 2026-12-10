@@ -210,31 +210,24 @@ export const ZEROBall = () => {
         }
       }
 
-      // Goal frame collision: the front uprights and crossbar are solid for
-      // both players and the orb, rather than decorative lines they can pass through.
+      // Goal frame: keep the rear uprights solid, but leave the front
+      // goal-line posts out of the ball path so clean shots can enter the net.
       const goalLeft = 86, goalRight = 714, goalTop = 195, goalFloor = FLOOR_Y;
       const postRadius = 10;
-      for (const postX of [goalLeft, goalRight]) {
+      for (const postX of [5, 795]) {
         if (b.y + ballRadius > goalTop && b.y - ballRadius < goalFloor &&
             Math.abs(b.x - postX) < ballRadius + postRadius) {
           const side = b.x < postX ? -1 : 1;
           b.x = postX + side * (ballRadius + postRadius);
           b.vx = side * Math.max(4.5, Math.abs(b.vx) * 0.62);
         }
-        for (const pl of [p, e]) {
-          const playerHalfWidth = 19;
-          if (pl.y + 29 > goalTop && pl.y - 28 < goalFloor &&
-              Math.abs(pl.x - postX) < playerHalfWidth + postRadius) {
-            const side = pl.x < postX ? -1 : 1;
-            pl.x = postX + side * (playerHalfWidth + postRadius);
-            pl.vx = side * Math.max(2.5, Math.abs(pl.vx) * 0.45);
-          }
-        }
       }
-      // Crossbar is a solid horizontal beam.
-      if (b.y - ballRadius < goalTop + postRadius &&
-          b.y + ballRadius > goalTop - postRadius &&
-          b.x > goalLeft - ballRadius && b.x < goalRight + ballRadius) {
+      // Crossbars only span the actual goal frames, not the whole pitch.
+      const inLeftCrossbar = b.x + ballRadius > 5 && b.x - ballRadius < goalLeft;
+      const inRightCrossbar = b.x + ballRadius > goalRight && b.x - ballRadius < 795;
+      if ((inLeftCrossbar || inRightCrossbar) &&
+          b.y - ballRadius < goalTop + postRadius &&
+          b.y + ballRadius > goalTop - postRadius) {
         if (b.y > goalTop) b.y = goalTop + postRadius + ballRadius;
         else b.y = goalTop - postRadius - ballRadius;
         b.vy = b.y < goalTop ? -Math.max(3, Math.abs(b.vy) * 0.58) : Math.max(3, Math.abs(b.vy) * 0.58);
@@ -248,8 +241,11 @@ export const ZEROBall = () => {
         goalFx.current = { until: now + 1650, label: "GOAL!" };
         a.s[0]++; Q([...a.s]); reset();
       } else {
+        // Arena boundaries: the orb rebounds from the roof and side walls
+        // instead of disappearing beyond the visible play area.
         if (b.x < ballRadius) { b.x = ballRadius; b.vx = Math.abs(b.vx) * 0.86; }
         if (b.x > 800 - ballRadius) { b.x = 800 - ballRadius; b.vx = -Math.abs(b.vx) * 0.86; }
+        if (b.y < ballRadius) { b.y = ballRadius; b.vy = Math.abs(b.vy) * 0.82; }
       }
 
       // Keep players mostly upright, with a small lean based on running direction.
@@ -336,10 +332,12 @@ export const ZEROBall = () => {
         for (let xx = Math.min(gx, back) + 8; xx < Math.max(gx, back); xx += 8) {
           x.beginPath(); x.moveTo(xx, goalTop); x.lineTo(xx, goalFloor); x.stroke();
         }
+        // Rear upright and crossbar remain visible; omit the front upright
+        // so the goal mouth is visually open and shots are not obscured.
         x.strokeStyle = "#f4f6f4"; x.lineWidth = 19; x.lineCap = "square";
-        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(gx, goalFloor); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
+        x.beginPath(); x.moveTo(gx, goalTop); x.lineTo(back, goalTop); x.moveTo(back, goalTop); x.lineTo(back, goalFloor); x.stroke();
         x.strokeStyle = "#ffffff"; x.lineWidth = 6; x.lineCap = "butt";
-        x.beginPath(); x.moveTo(gx + (left ? 2 : -2), goalTop + 2); x.lineTo(gx + (left ? 2 : -2), goalFloor - 2); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
+        x.beginPath(); x.moveTo(gx, goalTop + 2); x.lineTo(left ? 5 : 795, goalTop + 2); x.stroke();
         x.restore();
       };
       goal(true); goal(false);
