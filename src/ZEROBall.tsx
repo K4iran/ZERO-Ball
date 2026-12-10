@@ -110,13 +110,12 @@ export const ZEROBall = () => {
       const dy = pt.y - aim.current.y;
       const d = Math.hypot(dx, dy);
       if (d > 8) {
-        // Horizontal swipes control running speed; upward swipes trigger a jump.
-        const horizontalPower = clamp(Math.abs(dx) / 13, 0.8, 8.5);
-        const verticalPower = clamp(Math.abs(dy) / 13, 0.8, 8.5);
-        if (Math.abs(dx) > 10) a.p.vx += Math.sign(dx) * horizontalPower;
-        // Upward and diagonal swipes jump; a small horizontal hop keeps running lively.
-        if (dy < -14 && pOnGround(a.p)) a.p.vy = -clamp(8.5 + Math.abs(dy) * 0.055, 9.5, 16);
-        else if (Math.abs(dx) > 10 && pOnGround(a.p)) a.p.vy = -5.2;
+        // The swipe vector directly controls both axes. A full upward swipe
+        // launches the player high; diagonal swipes combine lift and forward speed.
+        const horizontalPower = clamp(Math.abs(dx) / 10, 0.8, 13);
+        const verticalPower = clamp(Math.abs(dy) / 9, 0.8, 25);
+        if (Math.abs(dx) > 6) a.p.vx = clamp(a.p.vx + Math.sign(dx) * horizontalPower, -26, 26);
+        if (Math.abs(dy) > 6) a.p.vy = clamp(a.p.vy + Math.sign(dy) * verticalPower, -28, 18);
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -147,7 +146,7 @@ export const ZEROBall = () => {
         if (pl.y >= PLAYER_FLOOR_Y) { pl.y = PLAYER_FLOOR_Y; pl.vy = 0; }
       }
 
-      const playerMaxSpeed = 15.5;
+      const playerMaxSpeed = 26;
       p.vx = clamp(p.vx, -playerMaxSpeed, playerMaxSpeed);
       p.x = clamp(p.x + p.vx * dt, 35, 765);
       p.gait += Math.abs(p.vx) * 0.11 * dt;
@@ -188,7 +187,7 @@ export const ZEROBall = () => {
         if (Math.abs(b.vy) > 0.9) b.vy = -Math.abs(b.vy) * 0.72;
         else b.vy = 0;
       }
-      b.vx *= Math.pow(0.986, dt);
+      b.vx *= Math.pow(0.997, dt);
 
       // Side-on player contact: a moving player kicks the orb forward and upward.
       for (const pl of [p, e]) {
@@ -200,24 +199,45 @@ export const ZEROBall = () => {
           const approach = Math.max(0, pl.vx * direction);
           b.x = pl.x + direction * 40;
           b.y = Math.min(b.y, pl.y + 4);
-          b.vx = direction * clamp(6.5 + approach * 2.2, 6.5, 22) + pl.vx * 0.22;
-          b.vy = -clamp(9.0 + approach * 0.9 + Math.max(0, -pl.vy) * 0.45, 9.0, 18);
+          b.vx = direction * clamp(7.5 + approach * 0.65, 7.5, 13) + pl.vx * 0.12;
+          b.vy = -clamp(7.5 + approach * 0.22 + Math.max(0, -pl.vy) * 0.16, 7.5, 10.5);
           if (pl === e && a.cpuKickCooldown <= 0) {
-            b.vx = -[8, 10, 12.5, 15][diff];
-            b.vy = -[8.0, 9.0, 10.0, 11.0][diff];
+            b.vx = -[7.5, 8.5, 9.5, 10.5][diff];
+            b.vy = -[7.0, 7.5, 8.0, 8.5][diff];
             e.vx += -2.2;
             a.cpuKickCooldown = [42, 34, 27, 22][diff];
           }
         }
       }
 
-      // Goal frame: two grounded uprights and a crossbar. The orb can hit any bar.
+      // Goal frame collision: the front uprights and crossbar are solid for
+      // both players and the orb, rather than decorative lines they can pass through.
       const goalLeft = 86, goalRight = 714, goalTop = 195, goalFloor = FLOOR_Y;
-      // Only the crossbar and the ground stop shots. The goal-mouth itself is open.
-      if (b.y < goalTop + ballRadius && b.y > goalTop - ballRadius &&
-          ((b.x < goalLeft + 42 && b.x > goalLeft - 42) || (b.x > goalRight - 42 && b.x < goalRight + 42))) {
-        b.y = goalTop + ballRadius;
-        if (b.vy < 0) b.vy = Math.abs(b.vy) * 0.82;
+      const postRadius = 10;
+      for (const postX of [goalLeft, goalRight]) {
+        if (b.y + ballRadius > goalTop && b.y - ballRadius < goalFloor &&
+            Math.abs(b.x - postX) < ballRadius + postRadius) {
+          const side = b.x < postX ? -1 : 1;
+          b.x = postX + side * (ballRadius + postRadius);
+          b.vx = side * Math.max(4.5, Math.abs(b.vx) * 0.62);
+        }
+        for (const pl of [p, e]) {
+          const playerHalfWidth = 19;
+          if (pl.y + 29 > goalTop && pl.y - 28 < goalFloor &&
+              Math.abs(pl.x - postX) < playerHalfWidth + postRadius) {
+            const side = pl.x < postX ? -1 : 1;
+            pl.x = postX + side * (playerHalfWidth + postRadius);
+            pl.vx = side * Math.max(2.5, Math.abs(pl.vx) * 0.45);
+          }
+        }
+      }
+      // Crossbar is a solid horizontal beam.
+      if (b.y - ballRadius < goalTop + postRadius &&
+          b.y + ballRadius > goalTop - postRadius &&
+          b.x > goalLeft - ballRadius && b.x < goalRight + ballRadius) {
+        if (b.y > goalTop) b.y = goalTop + postRadius + ballRadius;
+        else b.y = goalTop - postRadius - ballRadius;
+        b.vy = b.y < goalTop ? -Math.max(3, Math.abs(b.vy) * 0.58) : Math.max(3, Math.abs(b.vy) * 0.58);
       }
 
       const insideGoal = b.y > goalTop + 8 && b.y < goalFloor - 5;
@@ -429,12 +449,13 @@ export const ZEROBall = () => {
         const d = Math.hypot(dx, dy) || 1;
         const nx = dx / d, ny = dy / d;
         const len = 38 + aim.current.power * 125;
+        const tipX = p.x + nx * len, tipY = p.y - 24 + ny * len;
+        const angle = Math.atan2(ny, nx);
         x.save(); x.strokeStyle = "#fff"; x.fillStyle = "#fff"; x.lineWidth = 4;
-        x.beginPath(); x.moveTo(p.x, p.y - 24); x.lineTo(p.x + Math.sign(dx) * len, p.y - 24 + (dy < -20 ? -Math.min(38, Math.abs(dy) * 0.25) : 0)); x.stroke();
-        x.beginPath();
-        x.moveTo(p.x + Math.sign(dx) * len, p.y - 24 + (dy < -20 ? -Math.min(38, Math.abs(dy) * 0.25) : 0));
-        x.lineTo(p.x + Math.sign(dx) * len - Math.sign(dx) * 12, p.y - 31);
-        x.lineTo(p.x + Math.sign(dx) * len - Math.sign(dx) * 12, p.y - 17);
+        x.beginPath(); x.moveTo(p.x, p.y - 24); x.lineTo(tipX, tipY); x.stroke();
+        x.beginPath(); x.moveTo(tipX, tipY);
+        x.lineTo(tipX - Math.cos(angle - 0.48) * 15, tipY - Math.sin(angle - 0.48) * 15);
+        x.lineTo(tipX - Math.cos(angle + 0.48) * 15, tipY - Math.sin(angle + 0.48) * 15);
         x.closePath(); x.fill();
         x.fillStyle = "#071522"; x.fillRect(p.x - 20, p.y - 48, 40, 6);
         x.fillStyle = "#65d5ff"; x.fillRect(p.x - 20, p.y - 48, 40 * aim.current.power, 6);
@@ -488,7 +509,7 @@ export const ZEROBall = () => {
             <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">{teams[opponent][0]}</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
           </div>
           <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="w-full flex-1 min-h-0 rounded-xl border-2 border-sky-700/80 touch-none select-none cursor-crosshair" />
-          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE LEFT/RIGHT TO RUN · SWIPE UP TO JUMP</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
+          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE ANY DIRECTION TO MOVE · LONGER SWIPE = MORE POWER</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
         </>}
         {screen === "end" && <div className="text-center py-10">
           <h1 className="text-4xl font-black">{result}</h1><p className="my-3 text-sky-100/60">Final score: {score[0]} — {score[1]}</p>
