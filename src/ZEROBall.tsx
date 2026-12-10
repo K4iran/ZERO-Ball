@@ -428,8 +428,6 @@ export const ZEROBall = () => {
       x.beginPath(); x.moveTo(0, FLOOR_Y); x.lineTo(800, FLOOR_Y); x.stroke();
 
       const pixelPlayer = (pl: V, shirt: string, trim: string) => {
-        const moving = Math.min(1, Math.hypot(pl.vx, pl.vy) / 5);
-        const phase = pl.gait;
         // Limbs hang freely; no running-cycle pose is applied.
         x.save();
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
