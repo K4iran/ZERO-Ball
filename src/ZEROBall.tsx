@@ -91,7 +91,25 @@ export const ZEROBall = () => {
 
   const pointerPos = (ev: React.PointerEvent<HTMLCanvasElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
-    return { x: (ev.clientX - r.left) / r.width * 800, y: (ev.clientY - r.top) / r.height * 480 };
+    // Convert screen coordinates back into pitch coordinates after CSS rotation,
+    // including the letterbox margins created by object-fit: contain.
+    if (window.innerHeight > window.innerWidth) {
+      const contentHeight = Math.min(r.height, r.width * 800 / 480);
+      const contentWidth = contentHeight * 480 / 800;
+      const top = r.top + (r.height - contentHeight) / 2;
+      return {
+        x: clamp((ev.clientY - top) / contentHeight * 800, 0, 800),
+        y: clamp((r.right - ev.clientX) / contentWidth * 480, 0, 480)
+      };
+    }
+    const contentWidth = Math.min(r.width, r.height * 800 / 480);
+    const contentHeight = contentWidth * 480 / 800;
+    const left = r.left + (r.width - contentWidth) / 2;
+    const top = r.top + (r.height - contentHeight) / 2;
+    return {
+      x: clamp((ev.clientX - left) / contentWidth * 800, 0, 800),
+      y: clamp((ev.clientY - top) / contentHeight * 480, 0, 480)
+    };
   };
   const down = (ev: React.PointerEvent<HTMLCanvasElement>) => {
     if (!g.current) return;
@@ -122,7 +140,6 @@ export const ZEROBall = () => {
         const power = clamp(d / 7, 0.8, 25);
         a.p.vx = clamp(a.p.vx + (dx / d) * power, -30, 30);
         a.p.vy = clamp(a.p.vy + (dy / d) * power, -36, 24);
-        a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
     aim.current.active = false;
@@ -197,18 +214,18 @@ export const ZEROBall = () => {
         // A sharp collision jolts the camera and sends both players tumbling.
         const shake = clamp(4 + impact * 0.75, 5, 11);
         a.cameraShake = Math.max(a.cameraShake, shake);
-        p.bodySpin = (p.bodySpin || 0) - dir * (0.24 + impact * 0.012);
-        e.bodySpin = (e.bodySpin || 0) + dir * (0.24 + impact * 0.012);
-        p.armLSpin = (p.armLSpin || 0) + dir * 0.18;
-        p.armRSpin = (p.armRSpin || 0) - dir * 0.16;
-        e.armLSpin = (e.armLSpin || 0) - dir * 0.18;
-        e.armRSpin = (e.armRSpin || 0) + dir * 0.16;
-        p.legLSpin = (p.legLSpin || 0) + dir * 0.12;
-        p.legRSpin = (p.legRSpin || 0) - dir * 0.12;
-        e.legLSpin = (e.legLSpin || 0) - dir * 0.12;
-        e.legRSpin = (e.legRSpin || 0) + dir * 0.12;
-        p.headSpin = (p.headSpin || 0) - dir * 0.2;
-        e.headSpin = (e.headSpin || 0) + dir * 0.2;
+        p.bodySpin = (p.bodySpin || 0) - dir * (0.24 + impact * 0.012) * 0.38;
+        e.bodySpin = (e.bodySpin || 0) + dir * (0.24 + impact * 0.012) * 0.38;
+        p.armLSpin = (p.armLSpin || 0) + dir * 0.07;
+        p.armRSpin = (p.armRSpin || 0) - dir * 0.06;
+        e.armLSpin = (e.armLSpin || 0) - dir * 0.07;
+        e.armRSpin = (e.armRSpin || 0) + dir * 0.06;
+        p.legLSpin = (p.legLSpin || 0) + dir * 0.045;
+        p.legRSpin = (p.legRSpin || 0) - dir * 0.045;
+        e.legLSpin = (e.legLSpin || 0) - dir * 0.045;
+        e.legRSpin = (e.legRSpin || 0) + dir * 0.045;
+        p.headSpin = (p.headSpin || 0) - dir * 0.07;
+        e.headSpin = (e.headSpin || 0) + dir * 0.07;
       }
 
       // The ball moves freely in X/Y, with gravity pulling it down onto the floor.
@@ -320,14 +337,14 @@ export const ZEROBall = () => {
       // Fully limp ragdolls: no upright pose, gait animation or spring joints.
       // The body and every limb carry momentum and slowly settle.
       for (const pl of [p, e]) {
-        pl.bodySpin = (pl.bodySpin || 0) * Math.pow(0.992, dt);
+        pl.bodySpin = (pl.bodySpin || 0) * Math.pow(0.90, dt);
         pl.bodyAngle = (pl.bodyAngle || 0) + (pl.bodySpin || 0) * dt;
         const joints = [
           ["headAngle", "headSpin"], ["armLAngle", "armLSpin"],
           ["armRAngle", "armRSpin"], ["legLAngle", "legLSpin"], ["legRAngle", "legRSpin"]
         ] as const;
         for (const [angleKey, spinKey] of joints) {
-          pl[spinKey] = (pl[spinKey] || 0) * Math.pow(0.985, dt);
+          pl[spinKey] = (pl[spinKey] || 0) * Math.pow(0.93, dt);
           pl[angleKey] = (pl[angleKey] || 0) + (pl[spinKey] || 0) * dt;
         }
       }
