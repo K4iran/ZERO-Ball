@@ -168,13 +168,20 @@ export const ZEROBall = () => {
       e.gait += Math.abs(e.vx) * 0.14 * dt;
       if (b.y < FLOOR_Y - 48 && Math.abs(b.x - e.x) < 115 && pOnGround(e) && Math.random() < 0.045 * (diff + 1)) e.vy = -[6.2, 7.0, 7.8, 8.5][diff];
 
-      // Players bump into one another on the same ground plane.
-      if (Math.abs(e.x - p.x) < 34 && Math.abs(e.y - p.y) < 42) {
+      // Player-to-player impacts have a stronger knockback so they visibly
+      // spring apart instead of sliding through or sticking together.
+      if (Math.abs(e.x - p.x) < 42 && Math.abs(e.y - p.y) < 48) {
         const dir = Math.sign(e.x - p.x) || 1;
-        p.x = clamp(p.x - dir * 17, 35, 765);
-        e.x = clamp(e.x + dir * 17, 35, 765);
-        const relative = p.vx - e.vx;
-        if (relative * dir > 0) { p.vx -= dir * relative * 0.45; e.vx += dir * relative * 0.45; }
+        const overlap = 42 - Math.abs(e.x - p.x);
+        const separation = 22 + overlap * 0.55;
+        p.x = clamp(p.x - dir * separation, 35, 765);
+        e.x = clamp(e.x + dir * separation, 35, 765);
+        const relative = (p.vx - e.vx) * dir;
+        const impact = Math.max(3.5, Math.abs(relative) * 0.85);
+        p.vx = clamp(p.vx - dir * impact, -26, 26);
+        e.vx = clamp(e.vx + dir * impact, -18, 18);
+        if (pOnGround(p) && p.vy === 0) p.vy = -2.2;
+        if (pOnGround(e) && e.vy === 0) e.vy = -2.2;
       }
 
       // The ball moves freely in X/Y, with gravity pulling it down onto the floor.
@@ -189,12 +196,27 @@ export const ZEROBall = () => {
       }
       b.vx *= Math.pow(0.997, dt);
 
-      // Side-on player contact: a moving player kicks the orb forward and upward.
-      for (const pl of [p, e]) {
-        const dx = b.x - pl.x;
-        const dy = b.y - (pl.y + 2);
-        const distance = Math.hypot(dx, dy) || 1;
-        if (distance < 43) {
+      // Resolve both players' contact against the same pre-impact ball position.
+      // If they arrive together, the orb is pinched between them and pops sharply
+      // upward rather than being repositioned through either player's body.
+      const pContact = Math.hypot(b.x - p.x, b.y - (p.y + 2)) < 47;
+      const eContact = Math.hypot(b.x - e.x, b.y - (e.y + 2)) < 47;
+      if (pContact && eContact) {
+        const midX = (p.x + e.x) * 0.5;
+        b.x = clamp(midX, ballRadius + 2, 800 - ballRadius - 2);
+        b.y = Math.min(b.y, Math.min(p.y, e.y) - 4);
+        b.vx = clamp((p.vx + e.vx) * 0.28 + (p.x < e.x ? 1 : -1) * 1.8, -6, 6);
+        b.vy = -16.5;
+        // Give both players a little recoil from the simultaneous challenge.
+        const pushDir = Math.sign(e.x - p.x) || 1;
+        p.vx = clamp(p.vx - pushDir * 3.2, -26, 26);
+        e.vx = clamp(e.vx + pushDir * 3.2, -18, 18);
+        a.cpuKickCooldown = Math.max(a.cpuKickCooldown, 12);
+      } else {
+        // A single clean contact kicks the orb forward and upward.
+        const pl = pContact ? p : eContact ? e : null;
+        if (pl) {
+          const dx = b.x - pl.x;
           const direction = dx >= 0 ? 1 : -1;
           const approach = Math.max(0, pl.vx * direction);
           b.x = pl.x + direction * 40;
