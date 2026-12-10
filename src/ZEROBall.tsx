@@ -114,12 +114,11 @@ export const ZEROBall = () => {
       const dy = pt.y - aim.current.y;
       const d = Math.hypot(dx, dy);
       if (d > 8) {
-        // The swipe vector directly controls both axes. A full upward swipe
-        // launches the player high; diagonal swipes combine lift and forward speed.
-        const horizontalPower = clamp(Math.abs(dx) / 10, 0.8, 13);
-        const verticalPower = clamp(Math.abs(dy) / 7, 0.8, 34);
-        if (Math.abs(dx) > 6) a.p.vx = clamp(a.p.vx + Math.sign(dx) * horizontalPower, -26, 26);
-        if (Math.abs(dy) > 6) a.p.vy = clamp(a.p.vy + Math.sign(dy) * verticalPower, -36, 18);
+        // One normalized swipe vector gives the same launch speed in every
+        // direction. Only the direction changes; equal swipe lengths mean equal power.
+        const power = clamp(d / 7, 0.8, 25);
+        a.p.vx = clamp(a.p.vx + (dx / d) * power, -30, 30);
+        a.p.vy = clamp(a.p.vy + (dy / d) * power, -36, 24);
         a.p.bodySpin = (a.p.bodySpin || 0) + clamp(dx * dy / 12000, -0.18, 0.18);
       }
     }
@@ -575,9 +574,9 @@ export const ZEROBall = () => {
   const minute = Math.ceil(time * 1.5);
   const buttonBase = "rounded-2xl border p-4 text-left transition-colors";
   return (
-    <main className={screen === "match" ? "zero-match w-full min-h-screen overflow-hidden bg-[#050e1a] text-sky-50 p-2 sm:p-3 flex flex-col" : "min-h-screen w-full bg-[#050e1a] text-sky-50 p-3 sm:p-6 flex items-center justify-center"}>
-      <div className={screen === "match" ? "w-full h-full flex flex-col min-h-0" : "w-full max-w-5xl rounded-3xl border border-sky-900/80 bg-[#081827] p-4 sm:p-6 shadow-2xl"}>
-        <header className="flex justify-center mb-5 shrink-0"><b className="tracking-[.2em]">Z.E.R.O. <span className="text-sky-400">●</span> BALL</b></header>
+    <main className={screen === "match" ? "zero-match fixed inset-0 w-screen h-[100dvh] overflow-hidden bg-[#050e1a] text-sky-50 p-0 flex flex-col" : "min-h-screen w-full bg-[#050e1a] text-sky-50 p-3 sm:p-6 flex items-center justify-center"}>
+      <div className={screen === "match" ? "w-full h-full flex flex-col min-h-0 gap-0" : "w-full max-w-5xl rounded-3xl border border-sky-900/80 bg-[#081827] p-4 sm:p-6 shadow-2xl"}>
+        {screen !== "match" && <header className="flex justify-center mb-5 shrink-0"><b className="tracking-[.2em]">Z.E.R.O. <span className="text-sky-400">●</span> BALL</b></header>}
         {screen === "menu" && <>
           <div className="relative overflow-hidden rounded-2xl border border-sky-500/40 bg-gradient-to-br from-[#102f55] via-[#071a30] to-[#050d19] p-6 sm:p-9 mb-6">
             <div className="absolute -right-8 -top-12 h-48 w-48 rounded-full border-[18px] border-sky-400/10 shadow-[0_0_80px_20px_rgba(40,150,255,.18)]" />
@@ -602,13 +601,12 @@ export const ZEROBall = () => {
           </div>}
         </>}
         {screen === "match" && <>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 mb-4 rounded-2xl border border-sky-900/80 bg-[#061321] px-4 py-3">
-            <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">YOU</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[0]}</div></div>
-            <div className="text-center min-w-16"><div className="text-2xl sm:text-3xl font-black tabular-nums text-sky-300">{minute}'</div><div className="text-[9px] tracking-widest text-sky-100/40">MATCH TIME</div></div>
-            <div className="text-center"><div className="text-[10px] tracking-widest text-sky-200/50">{teams[opponent][0]}</div><div className="text-5xl sm:text-6xl leading-none font-black tabular-nums">{score[1]}</div></div>
+          <div className="h-9 shrink-0 flex items-center justify-between gap-3 border-b border-sky-400/70 bg-[#061a2d] px-3 shadow-[0_2px_12px_rgba(35,150,255,.16)]">
+            <div className="flex items-center gap-2 text-xs font-bold tabular-nums"><span className="text-sky-200">YOU</span><span className="text-lg leading-none">{score[0]}</span><span className="text-sky-400/70">—</span><span className="text-lg leading-none">{score[1]}</span><span className="text-sky-200">{teams[opponent][0]}</span></div>
+            <div className="text-sm font-black tabular-nums text-sky-300">{minute}'</div>
+            <button onClick={() => { setTournament(false); S("menu"); }} className="text-[11px] font-bold text-sky-100/70 px-2 py-1">QUIT</button>
           </div>
-          <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="w-full flex-1 min-h-0 rounded-xl border-2 border-sky-700/80 touch-none select-none cursor-crosshair" />
-          <div className="mt-2 flex items-center justify-between gap-2 shrink-0"><span className="text-[10px] sm:text-xs text-sky-100/55">SWIPE ANY DIRECTION TO MOVE · LONGER SWIPE = MORE POWER</span><button onClick={() => { setTournament(false); S("menu"); }} className="text-xs border border-sky-900 rounded-lg px-3 py-2">QUIT</button></div>
+          <canvas ref={canvas} width={800} height={480} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="block w-full flex-1 min-h-0 h-full border-0 rounded-none touch-none select-none cursor-crosshair" />
         </>}
         {screen === "end" && <div className="text-center py-10">
           <h1 className="text-4xl font-black">{result}</h1><p className="my-3 text-sky-100/60">Final score: {score[0]} — {score[1]}</p>
