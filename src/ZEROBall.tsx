@@ -14,12 +14,16 @@ const teams = [
 type V = {
   x: number; y: number; vx: number; vy: number; gait: number;
   bodyAngle?: number; bodySpin?: number; headAngle?: number; headSpin?: number;
+  armLAngle?: number; armLSpin?: number; armRAngle?: number; armRSpin?: number;
+  legLAngle?: number; legLSpin?: number; legRAngle?: number; legRSpin?: number;
 };
-type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number; cpuSwipeCooldown: number; cpuSwipeSide: number };
+type Game = { p: V; e: V; b: V; s: [number, number]; cpuKickCooldown: number; cpuSwipeCooldown: number; cpuSwipeSide: number; cameraShake: number };
 
 const makePlayer = (x: number, y: number): V => ({
   x, y, vx: 0, vy: 0, gait: Math.random() * Math.PI * 2,
-  bodyAngle: 0, bodySpin: 0, headAngle: 0, headSpin: 0
+  bodyAngle: 0, bodySpin: 0, headAngle: 0, headSpin: 0,
+  armLAngle: 0, armLSpin: 0, armRAngle: 0, armRSpin: 0,
+  legLAngle: 0, legLSpin: 0, legRAngle: 0, legRSpin: 0
 });
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const angleDelta = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -62,7 +66,7 @@ export const ZEROBall = () => {
     const order = teams.map((_, i) => i).filter(i => i !== team);
     const rival = isTournament ? (order[opponentRound] ?? (team + 1) % teams.length) : (team + 1) % teams.length;
     setOpponent(rival);
-    g.current = { p: makePlayer(175, 390), e: makePlayer(625, 390), b: { x: 400, y: 405, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1 };
+    g.current = { p: makePlayer(175, 390), e: makePlayer(625, 390), b: { x: 400, y: 405, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1, cameraShake: 0 };
     Q([0, 0]);
     goalFx.current = { until: 0, label: "GOAL!" };
     clock.current = 60;
@@ -188,6 +192,21 @@ export const ZEROBall = () => {
         e.vx = clamp(e.vx + dir * impact, -18, 18);
         if (pOnGround(p) && p.vy === 0) p.vy = -2.2;
         if (pOnGround(e) && e.vy === 0) e.vy = -2.2;
+        // A sharp collision jolts the camera and sends both players tumbling.
+        const shake = clamp(4 + impact * 0.75, 5, 11);
+        a.cameraShake = Math.max(a.cameraShake, shake);
+        p.bodySpin = (p.bodySpin || 0) - dir * (0.24 + impact * 0.012);
+        e.bodySpin = (e.bodySpin || 0) + dir * (0.24 + impact * 0.012);
+        p.armLSpin = (p.armLSpin || 0) + dir * 0.18;
+        p.armRSpin = (p.armRSpin || 0) - dir * 0.16;
+        e.armLSpin = (e.armLSpin || 0) - dir * 0.18;
+        e.armRSpin = (e.armRSpin || 0) + dir * 0.16;
+        p.legLSpin = (p.legLSpin || 0) + dir * 0.12;
+        p.legRSpin = (p.legRSpin || 0) - dir * 0.12;
+        e.legLSpin = (e.legLSpin || 0) - dir * 0.12;
+        e.legRSpin = (e.legRSpin || 0) + dir * 0.12;
+        p.headSpin = (p.headSpin || 0) - dir * 0.2;
+        e.headSpin = (e.headSpin || 0) + dir * 0.2;
       }
 
       // The ball moves freely in X/Y, with gravity pulling it down onto the floor.
@@ -296,22 +315,40 @@ export const ZEROBall = () => {
         if (b.y < ballRadius) { b.y = ballRadius; b.vy = Math.abs(b.vy) * 0.82; }
       }
 
-      // Keep players mostly upright, with a small lean based on running direction.
+      // Loose ragdoll motion: bodies can tumble through full rotations, while
+      // heads and limbs lag behind on soft spring joints instead of staying posed.
       for (const pl of [p, e]) {
-        const targetAngle = clamp(-pl.vx * 0.035, -0.22, 0.22);
-        const current = pl.bodyAngle ?? 0;
-        const turn = angleDelta(current, targetAngle);
-        pl.bodySpin = (pl.bodySpin || 0) + turn * 0.055 * dt;
-        pl.bodySpin *= Math.pow(0.82, dt);
-        pl.bodyAngle = current + (pl.bodySpin || 0) * dt + turn * Math.min(0.12, 0.035 * dt);
-        const headTarget = clamp(-(pl.bodySpin || 0) * 1.8, -0.42, 0.42);
-        pl.headSpin = (pl.headSpin || 0) + (headTarget - (pl.headAngle || 0)) * 0.12 * dt;
-        pl.headSpin *= Math.pow(0.72, dt);
-        pl.headAngle = clamp((pl.headAngle || 0) + (pl.headSpin || 0) * dt, -0.58, 0.58);
+        const airborne = !pOnGround(pl);
+        const targetAngle = airborne
+          ? clamp(pl.vx * 0.045 + pl.vy * 0.018, -1.35, 1.35)
+          : clamp(-pl.vx * 0.045, -0.65, 0.65);
+        const turn = angleDelta(pl.bodyAngle || 0, targetAngle);
+        pl.bodySpin = (pl.bodySpin || 0) + turn * (airborne ? 0.012 : 0.026) * dt;
+        pl.bodySpin *= Math.pow(airborne ? 0.985 : 0.94, dt);
+        pl.bodyAngle = (pl.bodyAngle || 0) + (pl.bodySpin || 0) * dt;
+
+        const updateJoint = (angleKey: "headAngle" | "armLAngle" | "armRAngle" | "legLAngle" | "legRAngle",
+                             spinKey: "headSpin" | "armLSpin" | "armRSpin" | "legLSpin" | "legRSpin",
+                             target: number, stiffness: number, damping: number) => {
+          const angle = pl[angleKey] || 0;
+          pl[spinKey] = (pl[spinKey] || 0) + (target - angle) * stiffness * dt;
+          pl[spinKey] = (pl[spinKey] || 0) * Math.pow(damping, dt);
+          pl[angleKey] = angle + (pl[spinKey] || 0) * dt;
+        };
+        updateJoint("headAngle", "headSpin", -(pl.bodySpin || 0) * 1.2, 0.045, 0.96);
+        updateJoint("armLAngle", "armLSpin", Math.sin(pl.gait) * 0.25 + (airborne ? -0.35 : 0), 0.018, 0.985);
+        updateJoint("armRAngle", "armRSpin", -Math.sin(pl.gait) * 0.25 + (airborne ? 0.35 : 0), 0.018, 0.985);
+        updateJoint("legLAngle", "legLSpin", Math.sin(pl.gait) * 0.18, 0.025, 0.97);
+        updateJoint("legRAngle", "legRSpin", -Math.sin(pl.gait) * 0.18, 0.025, 0.97);
       }
+      a.cameraShake *= Math.pow(0.78, dt);
 
       // International stadium stands, with each side wearing its team's colours.
       x.clearRect(0, 0, 800, 480);
+      x.save();
+      if (a.cameraShake > 0.25) {
+        x.translate((Math.random() - 0.5) * a.cameraShake, (Math.random() - 0.5) * a.cameraShake);
+      }
       const sky = x.createLinearGradient(0, 0, 0, 480);
       sky.addColorStop(0, "#071323"); sky.addColorStop(0.52, "#172d46"); sky.addColorStop(1, "#17613c");
       x.fillStyle = sky; x.fillRect(0, 0, 800, 480);
@@ -400,34 +437,44 @@ export const ZEROBall = () => {
       const pixelPlayer = (pl: V, shirt: string, trim: string) => {
         const moving = Math.min(1, Math.hypot(pl.vx, pl.vy) / 5);
         const phase = pl.gait;
-        const legSwing = Math.sin(phase) * 1.18 * Math.max(0.35, moving);
-        const armSwing = Math.sin(phase + Math.PI) * 1.35 * Math.max(0.35, moving);
-        const armFlare = Math.cos(phase * 0.72) * 0.72;
-        const legKick = Math.sin(phase * 1.04 + 0.8) * 0.28;
+        const legSwing = Math.sin(phase) * 0.72 * Math.max(0.25, moving);
+        const armSwing = Math.sin(phase + Math.PI) * 0.78 * Math.max(0.25, moving);
+        const armFlare = Math.cos(phase * 0.72) * 0.42;
+        const legKick = Math.sin(phase * 1.04 + 0.8) * 0.18;
         x.save();
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
         x.translate(pl.x, pl.y);
         x.rotate(pl.bodyAngle || 0);
-        x.scale(1.82, 1.9);
+        x.scale(2.02, 2.08);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
-        x.save(); x.translate(-8, -5); x.rotate(armSwing - 0.12 + armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.restore();
-        x.save(); x.translate(8, -5); x.rotate(-armSwing + 0.12 - armFlare); x.fillRect(-3, 0, 6, 16); x.fillRect(-3, 13, 6, 5); x.restore();
+        x.save(); x.translate(-9, -5); x.rotate((pl.armLAngle || 0) + armSwing - 0.12 + armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
+        x.save(); x.translate(9, -5); x.rotate((pl.armRAngle || 0) - armSwing + 0.12 - armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
         // Legs.
         x.fillStyle = "#202b38";
-        x.save(); x.translate(-5, 8); x.rotate(legSwing + legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#f2f4f7"; x.fillRect(-6, 14, 13, 6); x.restore();
+        x.save(); x.translate(-6, 8); x.rotate((pl.legLAngle || 0) + legSwing + legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(-5, 20, 4, 2); x.restore();
         x.fillStyle = "#202b38";
-        x.save(); x.translate(5, 8); x.rotate(-legSwing - legKick); x.fillRect(-4, 0, 8, 15); x.fillStyle = "#f2f4f7"; x.fillRect(-5, 12, 11, 5); x.restore();
+        x.save(); x.translate(6, 8); x.rotate((pl.legRAngle || 0) - legSwing - legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(1, 20, 4, 2); x.restore();
         // Torso.
-        x.fillStyle = shirt; x.fillRect(-14, -14, 28, 25);
-        x.fillStyle = trim; x.fillRect(-14, -5, 28, 5);
+        x.fillStyle = "#172536"; x.fillRect(-13, 8, 26, 7);
+        x.fillStyle = shirt; x.fillRect(-15, -15, 30, 26);
+        x.fillStyle = trim; x.fillRect(-15, -5, 30, 5);
+        x.fillStyle = "#ffffffbb"; x.fillRect(-2, -14, 4, 24);
+        x.fillStyle = "#f4f7fb"; x.fillRect(-4, -16, 8, 3);
+        x.fillStyle = "#172536"; x.fillRect(-15, 7, 30, 5);
+        x.fillStyle = trim; x.fillRect(-12, -13, 3, 7); x.fillRect(9, -13, 3, 7);
+        x.fillStyle = "#f5d76e"; x.fillRect(5, -9, 4, 4);
         // Head is a separate pivoted piece with its own damped ragdoll motion.
         x.save();
         x.translate(0, -19);
         x.rotate(pl.headAngle || 0);
         x.fillStyle = "#e9b995"; x.fillRect(-8, -8, 16, 14);
-        x.fillStyle = "#30251f"; x.fillRect(-8, -10, 16, 5);
+        x.fillStyle = "#d49a78"; x.fillRect(-8, 1, 16, 4);
+        x.fillStyle = "#30251f"; x.fillRect(-9, -11, 18, 6);
+        x.fillStyle = "#30251f"; x.fillRect(-9, -8, 4, 4);
+        x.fillStyle = "#202a36"; x.fillRect(-5, -2, 2, 2); x.fillRect(4, -2, 2, 2);
+        x.fillStyle = "#ffffff"; x.fillRect(-5, -3, 1, 1); x.fillRect(4, -3, 1, 1);
         x.restore();
         x.restore();
       };
@@ -512,6 +559,7 @@ export const ZEROBall = () => {
         x.fillStyle = "#65d5ff"; x.fillRect(p.x - 20, p.y - 48, 40 * aim.current.power, 6);
         x.restore();
       }
+      x.restore();
       raf.current = requestAnimationFrame(tick);
     };
 
