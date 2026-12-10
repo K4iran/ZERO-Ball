@@ -43,6 +43,7 @@ export const ZEROBall = () => {
   const [round, setRound] = useState(0);
   const [opponent, setOpponent] = useState(1);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const ballTrail = useRef<{ x: number; y: number }[]>([]);
   const g = useRef<Game | null>(null);
   const raf = useRef(0);
   const timer = useRef(0);
@@ -57,6 +58,7 @@ export const ZEROBall = () => {
     a.p = makePlayer(175, 390);
     a.e = makePlayer(625, 390);
     a.b = { x: 400, y: 405, vx: 0, vy: 0, gait: 0 };
+    ballTrail.current = [];
     a.cpuKickCooldown = 0;
     a.cpuSwipeCooldown = 0;
     a.cpuSwipeSide = 1;
@@ -67,6 +69,7 @@ export const ZEROBall = () => {
     const rival = isTournament ? (order[opponentRound] ?? (team + 1) % teams.length) : (team + 1) % teams.length;
     setOpponent(rival);
     g.current = { p: makePlayer(175, 390), e: makePlayer(625, 390), b: { x: 400, y: 405, vx: 0, vy: 0, gait: 0 }, s: [0, 0], cpuKickCooldown: 0, cpuSwipeCooldown: 0, cpuSwipeSide: 1, cameraShake: 0 };
+    ballTrail.current = [];
     Q([0, 0]);
     goalFx.current = { until: 0, label: "GOAL!" };
     clock.current = 60;
@@ -314,33 +317,24 @@ export const ZEROBall = () => {
         if (b.y < ballRadius) { b.y = ballRadius; b.vy = Math.abs(b.vy) * 0.82; }
       }
 
-      // Loose ragdoll motion: bodies can tumble through full rotations, while
-      // heads and limbs lag behind on soft spring joints instead of staying posed.
+      // Fully limp ragdolls: no upright pose, gait animation or spring joints.
+      // The body and every limb carry momentum and slowly settle.
       for (const pl of [p, e]) {
-        const airborne = !pOnGround(pl);
-        const targetAngle = airborne
-          ? clamp(pl.vx * 0.045 + pl.vy * 0.018, -1.35, 1.35)
-          : clamp(-pl.vx * 0.045, -0.65, 0.65);
-        const turn = angleDelta(pl.bodyAngle || 0, targetAngle);
-        pl.bodySpin = (pl.bodySpin || 0) + turn * (airborne ? 0.012 : 0.026) * dt;
-        pl.bodySpin *= Math.pow(airborne ? 0.985 : 0.94, dt);
+        pl.bodySpin = (pl.bodySpin || 0) * Math.pow(0.992, dt);
         pl.bodyAngle = (pl.bodyAngle || 0) + (pl.bodySpin || 0) * dt;
-
-        const updateJoint = (angleKey: "headAngle" | "armLAngle" | "armRAngle" | "legLAngle" | "legRAngle",
-                             spinKey: "headSpin" | "armLSpin" | "armRSpin" | "legLSpin" | "legRSpin",
-                             target: number, stiffness: number, damping: number) => {
-          const angle = pl[angleKey] || 0;
-          pl[spinKey] = (pl[spinKey] || 0) + (target - angle) * stiffness * dt;
-          pl[spinKey] = (pl[spinKey] || 0) * Math.pow(damping, dt);
-          pl[angleKey] = angle + (pl[spinKey] || 0) * dt;
-        };
-        updateJoint("headAngle", "headSpin", -(pl.bodySpin || 0) * 1.2, 0.045, 0.96);
-        updateJoint("armLAngle", "armLSpin", Math.sin(pl.gait) * 0.25 + (airborne ? -0.35 : 0), 0.018, 0.985);
-        updateJoint("armRAngle", "armRSpin", -Math.sin(pl.gait) * 0.25 + (airborne ? 0.35 : 0), 0.018, 0.985);
-        updateJoint("legLAngle", "legLSpin", Math.sin(pl.gait) * 0.18, 0.025, 0.97);
-        updateJoint("legRAngle", "legRSpin", -Math.sin(pl.gait) * 0.18, 0.025, 0.97);
+        const joints = [
+          ["headAngle", "headSpin"], ["armLAngle", "armLSpin"],
+          ["armRAngle", "armRSpin"], ["legLAngle", "legLSpin"], ["legRAngle", "legRSpin"]
+        ] as const;
+        for (const [angleKey, spinKey] of joints) {
+          pl[spinKey] = (pl[spinKey] || 0) * Math.pow(0.985, dt);
+          pl[angleKey] = (pl[angleKey] || 0) + (pl[spinKey] || 0) * dt;
+        }
       }
       a.cameraShake *= Math.pow(0.78, dt);
+
+      ballTrail.current.unshift({ x: b.x, y: b.y });
+      if (ballTrail.current.length > 9) ballTrail.current.length = 9;
 
       // International stadium stands, with each side wearing its team's colours.
       x.clearRect(0, 0, 800, 480);
@@ -436,25 +430,22 @@ export const ZEROBall = () => {
       const pixelPlayer = (pl: V, shirt: string, trim: string) => {
         const moving = Math.min(1, Math.hypot(pl.vx, pl.vy) / 5);
         const phase = pl.gait;
-        const legSwing = Math.sin(phase) * 0.72 * Math.max(0.25, moving);
-        const armSwing = Math.sin(phase + Math.PI) * 0.78 * Math.max(0.25, moving);
-        const armFlare = Math.cos(phase * 0.72) * 0.42;
-        const legKick = Math.sin(phase * 1.04 + 0.8) * 0.18;
+        // Limbs hang freely; no running-cycle pose is applied.
         x.save();
         x.save(); x.globalAlpha = 0.22; x.fillStyle = "#00150d"; x.beginPath(); x.ellipse(pl.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
         x.translate(pl.x, pl.y);
         x.rotate(pl.bodyAngle || 0);
-        x.scale(2.02, 2.08);
+        x.scale(1.62, 1.68);
         x.imageSmoothingEnabled = false;
         // Arms.
         x.fillStyle = "#e9b995";
-        x.save(); x.translate(-9, -5); x.rotate((pl.armLAngle || 0) + armSwing - 0.12 + armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
-        x.save(); x.translate(9, -5); x.rotate((pl.armRAngle || 0) - armSwing + 0.12 - armFlare); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
+        x.save(); x.translate(-9, -5); x.rotate((pl.armLAngle || 0)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
+        x.save(); x.translate(9, -5); x.rotate((pl.armRAngle || 0)); x.fillRect(-4, 0, 8, 17); x.fillRect(-4, 14, 8, 5); x.fillStyle = "#d99f7f"; x.fillRect(-3, 17, 6, 4); x.restore();
         // Legs.
         x.fillStyle = "#202b38";
-        x.save(); x.translate(-6, 8); x.rotate((pl.legLAngle || 0) + legSwing + legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(-5, 20, 4, 2); x.restore();
+        x.save(); x.translate(-6, 8); x.rotate((pl.legLAngle || 0)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(-5, 20, 4, 2); x.restore();
         x.fillStyle = "#202b38";
-        x.save(); x.translate(6, 8); x.rotate((pl.legRAngle || 0) - legSwing - legKick); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(1, 20, 4, 2); x.restore();
+        x.save(); x.translate(6, 8); x.rotate((pl.legRAngle || 0)); x.fillRect(-5, 0, 10, 18); x.fillStyle = "#e8edf5"; x.fillRect(-5, 12, 10, 5); x.fillStyle = "#f2f4f7"; x.fillRect(-7, 16, 14, 6); x.fillStyle = "#7ccfff"; x.fillRect(1, 20, 4, 2); x.restore();
         // Torso.
         x.fillStyle = "#172536"; x.fillRect(-13, 8, 26, 7);
         x.fillStyle = shirt; x.fillRect(-15, -15, 30, 26);
@@ -483,6 +474,18 @@ export const ZEROBall = () => {
       // The orb casts a shadow on the floor while its actual Y position follows gravity.
       const orbR = 22 * (1 + Math.sin(now * 0.009) * 0.035);
       x.save(); x.globalAlpha = 0.26; x.fillStyle = "#00140b"; x.beginPath(); x.ellipse(b.x, FLOOR_Y + 5, 18, 6, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      // Fading particle echoes create a short blue motion-blur trail.
+      x.save(); x.globalCompositeOperation = "lighter";
+      for (let i = ballTrail.current.length - 1; i >= 1; i--) {
+        const point = ballTrail.current[i];
+        const fade = (1 - i / ballTrail.current.length) * 0.24;
+        const radius = 3.5 + (1 - i / ballTrail.current.length) * 8;
+        x.globalAlpha = fade;
+        const blur = x.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius * 2.2);
+        blur.addColorStop(0, "#8cddff"); blur.addColorStop(0.45, "#258cff"); blur.addColorStop(1, "#258cff00");
+        x.fillStyle = blur; x.beginPath(); x.arc(point.x, point.y, radius * 2.2, 0, Math.PI * 2); x.fill();
+      }
+      x.restore();
       x.save(); x.translate(b.x, b.y); x.globalCompositeOperation = "lighter";
       const haze = x.createRadialGradient(0, 0, 2, 0, 0, orbR * 1.8);
       haze.addColorStop(0, "rgba(24,115,255,0.10)"); haze.addColorStop(1, "rgba(0,55,160,0)");
@@ -575,7 +578,7 @@ export const ZEROBall = () => {
   const buttonBase = "rounded-2xl border p-4 text-left transition-colors";
   return (
     <main className={screen === "match" ? "zero-match fixed inset-0 w-screen h-[100dvh] overflow-hidden bg-[#050e1a] text-sky-50 p-0 flex flex-col" : "min-h-screen w-full bg-[#050e1a] text-sky-50 p-3 sm:p-6 flex items-center justify-center"}>
-      <div className={screen === "match" ? "w-full h-full flex flex-col min-h-0 gap-0" : "w-full max-w-5xl rounded-3xl border border-sky-900/80 bg-[#081827] p-4 sm:p-6 shadow-2xl"}>
+      <div className={screen === "match" ? "zero-match-stage w-full h-full flex flex-col min-h-0 gap-0" : "w-full max-w-5xl rounded-3xl border border-sky-900/80 bg-[#081827] p-4 sm:p-6 shadow-2xl"}>
         {screen !== "match" && <header className="flex justify-center mb-5 shrink-0"><b className="tracking-[.2em]">Z.E.R.O. <span className="text-sky-400">●</span> BALL</b></header>}
         {screen === "menu" && <>
           <div className="relative overflow-hidden rounded-2xl border border-sky-500/40 bg-gradient-to-br from-[#102f55] via-[#071a30] to-[#050d19] p-6 sm:p-9 mb-6">
